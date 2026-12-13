@@ -390,13 +390,6 @@ divider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-43)
 divider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-43)
 divider:SetHeight(1)
 
-local function Save()
-  DB.gold=tonumber(_G.AHLS_GoldBox:GetText()) or 0
-  DB.silver=tonumber(_G.AHLS_SilverBox:GetText()) or 0
-  DB.copper=tonumber(_G.AHLS_CopperBox:GetText()) or 0
-  Say("最高单价已保存："..Money(Cap()))
-end
-
 -- 物品名称使用独立的深色边框框体，和金币/银币/铜币输入框严格同排。
 local priceItemBox=CreateFrame("Frame",nil,panel)
 priceItemBox:SetSize(120,30)
@@ -428,7 +421,7 @@ local function UpdatePriceItemName()
     if item then
       priceItemName:SetText("|cffffd45c"..tostring(item.name or ItemName(item.itemID)).."|r")
     else
-      priceItemName:SetText("|cffd8c28a默认价格|r")
+      priceItemName:SetText("|cffd8c28a待添加物品|r")
     end
   end
 end
@@ -475,19 +468,13 @@ local function MoneyBox(name,label,x,value)
   e:SetMaxLetters(7)
   e:SetFontObject(GameFontHighlightLarge)
   e:SetText(tostring(value or 0))
-  e:SetScript("OnEnterPressed",function(self) self:ClearFocus(); Save() end)
+  e:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
   e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
 end
 
 MoneyBox("AHLS_GoldBox","金币",150,DB.gold or 0)
 MoneyBox("AHLS_SilverBox","银币",240,DB.silver or 0)
 MoneyBox("AHLS_CopperBox","铜币",330,DB.copper or 0)
-
-local save=CreateFrame("Button","AHLightningSniperSaveButton",panel,"UIPanelButtonTemplate")
-save:SetSize(112,30)
-save:SetPoint("TOPLEFT",panel,"TOPLEFT",420,-68)
-save:SetText("设为添加默认价")
-save:SetScript("OnClick",Save)
 
 -- 狙击清单：从拍卖行原生商品搜索结果取得 itemID，保存后狙击阶段只使用 ID，不做名称解析或网络查询。
 local listTitle=panel:CreateFontString(nil,"OVERLAY","GameFontNormal")
@@ -558,7 +545,7 @@ RefreshList=function()
 end
 local addCurrent=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 addCurrent:SetSize(150,27); addCurrent:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-318)
-addCurrent:SetText("添加搜索框物品")
+addCurrent:SetText("添加到狙击清单")
 addCurrent:SetScript("OnClick",function()
   local searchText=SearchText()
   local id=ResolveItemID(searchText)
@@ -569,7 +556,7 @@ addCurrent:SetScript("OnClick",function()
     DB.selectedItemID=id
     SetPriceBoxes(existing.gold,existing.silver,existing.copper)
     UpdatePriceItemName(); RefreshList()
-    Say("该物品已在清单中，已载入保存的最高单价；可直接修改并点击“保存选中价格”。")
+    Say("该物品已在清单中，已选中并载入已保存的最高单价；如需修改，请点击“保存选中价格”。")
     return
   end
   local g=tonumber(_G.AHLS_GoldBox:GetText()) or 0
