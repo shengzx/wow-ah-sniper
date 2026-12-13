@@ -133,32 +133,44 @@ local function Cheapest(id)
 end
 local function SearchAuctionHouseUI(itemID,itemName)
   local ah=_G.AuctionHouseFrame
-  local bar=ah and ah.SearchBar
   local name=tostring(itemName or ItemName(itemID) or "")
-  if not ah or not ah:IsShown() or not bar then
-    Say("已识别物品，但未找到当前拍卖行搜索栏，无法刷新可见结果。")
+  if not ah or not ah:IsShown() then
+    Say("已识别物品，但 AuctionHouseFrame 未显示；无法刷新拍卖行页面。")
     return false
   end
-  -- 先把链接转换为纯物品名称，交给暴雪拍卖行搜索栏走完整的原生 UI 搜索流程。
-  if bar.SetSearchText then
+  -- 先切换到购买/浏览页面。部分客户端在其他页签下 SearchBar 虽存在但不可用。
+  if ah.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
+    local ok,err=pcall(ah.SetDisplayMode,ah,AuctionHouseFrameDisplayMode.Buy)
+    if not ok then Say("切换拍卖行购买页面失败："..tostring(err)); return false end
+  end
+  local bar=ah.SearchBar
+  if not bar then
+    Say("拍卖行购买页面没有 SearchBar；当前客户端 UI 结构与预期不同。")
+    return false
+  end
+  -- 优先调用 AuctionHouseFrame 的公开方法，再由搜索栏执行 StartSearch。
+  if type(ah.SetSearchText)=="function" then
+    local ok,result=pcall(ah.SetSearchText,ah,name)
+    if not ok or result==false then
+      Say("AuctionHouseFrame:SetSearchText 失败："..tostring(result))
+      return false
+    end
+  elseif type(bar.SetSearchText)=="function" then
     local ok,err=pcall(bar.SetSearchText,bar,name)
-    if not ok then Say("设置拍卖行搜索文字失败："..tostring(err)); return false end
-  elseif bar.SearchBox and bar.SearchBox.SetText then
+    if not ok then Say("SearchBar:SetSearchText 失败："..tostring(err)); return false end
+  elseif bar.SearchBox and type(bar.SearchBox.SetText)=="function" then
     bar.SearchBox:SetText(name)
   else
-    Say("当前拍卖行搜索栏缺少可用的搜索输入框。")
+    Say("拍卖行搜索栏没有可用的文字输入控件。")
     return false
-  end
-  if ah.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
-    pcall(ah.SetDisplayMode,ah,AuctionHouseFrameDisplayMode.Buy)
   end
   if type(bar.StartSearch)=="function" then
     local ok,err=pcall(bar.StartSearch,bar)
-    if not ok then Say("拍卖行界面搜索失败："..tostring(err)); return false end
-    Say("已通过拍卖行原生界面搜索："..name.."。")
+    if not ok then Say("SearchBar:StartSearch 调用失败："..tostring(err)); return false end
+    Say("已调用拍卖行界面搜索流程："..name.."。")
     return true
   end
-  -- 兼容部分 Forever 客户端的搜索按钮结构。
+  -- 最后尝试真实搜索按钮的 OnClick，而不是只改变输入框内容。
   local buttons={
     bar.SearchButton,
     bar.SearchBox and bar.SearchBox.SearchButton,
@@ -169,10 +181,10 @@ local function SearchAuctionHouseUI(itemID,itemName)
     local button=buttons[i]
     if Usable(button) then
       local ok,err=pcall(button.Click,button)
-      if ok then Say("已点击拍卖行原生搜索按钮："..name.."。"); return true end
+      if ok then Say("已触发拍卖行搜索按钮："..name.."。"); return true end
     end
   end
-  Say("已填入物品名称，但当前客户端没有找到可调用的原生搜索入口。")
+  Say("搜索文字已填入，但找不到 StartSearch 或可用搜索按钮；未能确认页面刷新。")
   return false
 end
 local function SearchAuctionItem(itemID,forSniping)
