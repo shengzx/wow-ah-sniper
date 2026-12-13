@@ -3,6 +3,8 @@ local PREFIX = "|cff33ccff[AH闪电狙击]|r "
 AHLightningSniperDB = AHLightningSniperDB or {}
 local DB = AHLightningSniperDB
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
+local autoSniping, autoInterval, autoNextScanAt = false, 1.0, 0
+local autoButton, intervalButton
 DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
 
@@ -589,6 +591,43 @@ saveItem:SetScript("OnClick",function()
   SaveDB()
   RefreshList(); Say("已更新 "..tostring(item.name).." 的最高单价："..Money(PriceCap(item)))
 end)
+
+-- 自动狙击控制：只自动搜索和报警，发现符合限价的挂单后暂停搜索，必须由玩家按空格确认购买。
+local function UpdateAutoControls()
+  if autoButton then autoButton:SetText(autoSniping and "停止自动狙击" or "自动狙击") end
+  if intervalButton then intervalButton:SetText(string.format("间隔：%.1f秒",autoInterval)) end
+end
+local function StopAutoSniping(message)
+  autoSniping=false
+  if state=="WAIT_RESULTS" or state=="READY" then Reset() end
+  UpdateAutoControls()
+  if message then Say(message) end
+end
+local function StartAutoSniping()
+  local selected=SelectedItem()
+  if not selected then Say("请先在狙击清单中选中一个目标。"); return end
+  if PriceCap(selected)<=0 then Say("请先为当前目标设置大于 0 的最高单价。"); return end
+  if not ahIsOpen then Say("请先打开拍卖行。"); return end
+  autoSniping=true
+  autoNextScanAt=GetTime()
+  UpdateAutoControls()
+  Say("自动狙击已启动："..tostring(selected.name or ItemName(selected.itemID)).."，每 "..string.format("%.1f",autoInterval).." 秒发起一次搜索；发现低价后报警并暂停，按空格确认购买。")
+end
+autoButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+autoButton:SetSize(112,27)
+autoButton:SetPoint("TOPLEFT",panel,"TOPLEFT",390,-318)
+autoButton:SetScript("OnClick",function()
+  if autoSniping then StopAutoSniping("自动狙击已停止。") else StartAutoSniping() end
+end)
+intervalButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+intervalButton:SetSize(105,27)
+intervalButton:SetPoint("LEFT",saveItem,"RIGHT",12,0)
+intervalButton:SetScript("OnClick",function()
+  autoInterval=(autoInterval==1.0) and 0.5 or 1.0
+  UpdateAutoControls()
+  Say("自动搜索间隔已设为 "..string.format("%.1f",autoInterval).." 秒。注意：实际搜索仍受服务器响应和拍卖行接口节流限制。")
+end)
+UpdateAutoControls()
 local bottomDivider=panel:CreateTexture(nil,"ARTWORK")
 bottomDivider:SetColorTexture(0.45,0.35,0.18,0.45)
 bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-352)
@@ -597,7 +636,7 @@ bottomDivider:SetHeight(1)
 
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,39)
-hint:SetText("空格：第一次搜索当前目标，结果返回后第二次按该物品限价购买。")
+hint:SetText("自动狙击：循环搜索，发现低价报警并暂停；按空格确认购买。手动模式仍可用空格搜索/购买。")
 hint:SetTextColor(0.88,0.86,0.80)
 
 -- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
@@ -649,7 +688,7 @@ local ev={"AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR"
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 ADDON:SetScript("OnEvent",function(_,event,...)
   if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("已自动读取狙击清单（"..#DB.items.." 项）。设置最高单价后，空格第一次搜索，结果返回后第二次尝试购买。")
-  elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; panel:Hide(); Bind(false); Reset()
+  elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; autoSniping=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
     if state=="WAIT_RESULTS" then
       Reset("搜索结果属于单件物品，不属于当前版本支持的 Commodity 商品；本次只支持草药、矿石、布料等可堆叠商品。")
@@ -661,9 +700,30 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       activeItemID=id
       local selected=SelectedItem()
       if selected and tonumber(selected.itemID)==tonumber(id) then
-        state="READY"; stateStarted=GetTime(); Say("商品搜索结果已返回："..ItemName(id).."。再按一次空格尝试购买。")
+        if autoSniping then
+          local best,why=Cheapest(id)
+          if best and best.unitPrice<PriceCap(selected) then
+            state="READY"; stateStarted=GetTime()
+            autoNextScanAt=0
+            local message="发现低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，最高限价 "..Money(PriceCap(selected)).."。按空格确认购买！"
+            Say(message)
+            if PlaySound then
+              local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
+              pcall(PlaySound,sound,"Master")
+            end
+            if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo and ChatTypeInfo.RAID_WARNING then
+              pcall(RaidNotice_AddMessage,RaidWarningFrame,message,ChatTypeInfo.RAID_WARNING)
+            end
+          else
+            Reset()
+            autoNextScanAt=GetTime()+autoInterval
+          end
+        else
+          state="READY"; stateStarted=GetTime(); Say("商品搜索结果已返回："..ItemName(id).."。再按一次空格尝试购买。")
+        end
       else
         Reset("返回的搜索结果不是当前选中的狙击目标，本次不购买。")
+        if autoSniping then autoNextScanAt=GetTime()+autoInterval end
       end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
@@ -715,9 +775,20 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   local f=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
   local typing=f and f.IsObjectType and f:IsObjectType("EditBox")
   Bind(ahIsOpen and not typing)
+  if autoSniping and ahIsOpen and state=="IDLE" and GetTime()>=autoNextScanAt then
+    local selected=SelectedItem()
+    if not selected then
+      StopAutoSniping("自动狙击已停止：当前没有选中的目标。")
+    elseif PriceCap(selected)<=0 then
+      StopAutoSniping("自动狙击已停止：当前目标最高单价为 0，请先设置限价。")
+    else
+      SearchAuctionItem(selected.itemID,true)
+    end
+  end
   if state~="IDLE" and stateStarted>0 and GetTime()-stateStarted>8 then
     if state=="BUYING" and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
-    Reset("等待服务器响应超时，本次结束，不会自动重试。")
+    Reset("等待服务器响应超时，本次结束。自动模式将在间隔后继续搜索。")
+    if autoSniping then autoNextScanAt=GetTime()+autoInterval end
   end
 end)
 SLASH_AHLS1="/ahsniper"
