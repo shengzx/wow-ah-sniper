@@ -638,17 +638,14 @@ test:SetScript("OnClick",function()
   Say("诊断：AH打开="..tostring(ahIsOpen).."；空格绑定状态="..tostring(bindingActive).."；键盘焦点="..focusName.."；"..lastHotkey)
 end)
 
-local loadList=CreateFrame("Button","AHLightningSniperLoadListButton",panel,"UIPanelButtonTemplate")
-loadList:SetSize(100,28)
-loadList:SetPoint("RIGHT",test,"LEFT",-8,0)
-loadList:SetText("获取清单")
-loadList:SetScript("OnClick",function()
+-- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
+-- 拍卖行每次打开时都会调用；按钮保留为手动诊断入口。
+local function LoadDB(showMessage)
   local saved=AHLightningSniperDB
   if type(saved)~="table" then
     Say("获取失败：全局 SavedVariables AHLightningSniperDB 不是有效数据表（当前类型："..type(saved).."）。")
-    return
+    return false
   end
-  -- 重新从游戏已加载的全局 SavedVariables 绑定运行时 DB，避免继续使用旧表引用。
   DB=saved
   if type(DB.items)~="table" then DB.items={} end
   DB.selectedItemID=tonumber(DB.selectedItemID)
@@ -664,7 +661,18 @@ loadList:SetScript("OnClick",function()
   end
   if state~="IDLE" then Reset("已重新获取清单，当前狙击流程已重置。") end
   RefreshList()
-  Say("已从全局 SavedVariables 重新获取清单："..#DB.items.." 项；当前选中："..(selected and tostring(selected.name or selected.itemID) or "无").."。")
+  if showMessage then
+    Say("已从 SavedVariables 重新获取清单："..#DB.items.." 项；当前选中："..(selected and tostring(selected.name or selected.itemID) or "无").."。")
+  end
+  return true
+end
+
+local loadList=CreateFrame("Button","AHLightningSniperLoadListButton",panel,"UIPanelButtonTemplate")
+loadList:SetSize(100,28)
+loadList:SetPoint("RIGHT",test,"LEFT",-8,0)
+loadList:SetText("获取清单")
+loadList:SetScript("OnClick",function()
+  LoadDB(true)
 end)
 local function Anchor()
   -- 面板始终属于 UIParent，是独立窗口；初次打开时停靠在拍卖行右侧，之后可自由拖动。
@@ -685,7 +693,7 @@ end
 local ev={"AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 ADDON:SetScript("OnEvent",function(_,event,...)
-  if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; Refresh(); Say("已就绪。设置最高单价后，空格第一次搜索，第二次尝试购买。")
+  if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("已自动读取狙击清单（"..#DB.items.." 项）。设置最高单价后，空格第一次搜索，结果返回后第二次尝试购买。")
   elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; panel:Hide(); Bind(false); Reset()
   elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
     if state=="WAIT_RESULTS" then
