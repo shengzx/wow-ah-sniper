@@ -543,32 +543,37 @@ RefreshList=function()
     end
   end
 end
-local addCurrent=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-addCurrent:SetSize(150,27); addCurrent:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-318)
-addCurrent:SetText("添加到狙击清单")
-addCurrent:SetScript("OnClick",function()
+local setMaximumPrice=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+setMaximumPrice:SetSize(112,30)
+setMaximumPrice:SetPoint("TOPLEFT",panel,"TOPLEFT",420,-69)
+setMaximumPrice:SetText("设置最高价格")
+setMaximumPrice:SetScript("OnClick",function()
   local searchText=SearchText()
   local id=ResolveItemID(searchText)
   if not id and searchText and searchText:match("%S") then id=tonumber(currentSearchItemID) end
-  if not id or id<=0 then Say("无法识别搜索框物品 ID。请用 Shift+左键把物品链接放入拍卖行搜索框后再添加。"); return end
-  local existing=FindListItem(id)
-  if existing then
-    DB.selectedItemID=id
-    SetPriceBoxes(existing.gold,existing.silver,existing.copper)
-    UpdatePriceItemName(); RefreshList()
-    Say("该物品已在清单中，已选中并载入已保存的最高单价；如需修改，请点击“保存选中价格”。")
-    return
-  end
+  if not id or id<=0 then Say("无法识别搜索框物品 ID。请先 Shift+左键物品，让插件识别物品。"); return end
   local g=tonumber(_G.AHLS_GoldBox:GetText()) or 0
   local si=tonumber(_G.AHLS_SilverBox:GetText()) or 0
-  local c=tonumber(_G.AHLS_CopperBox:GetText()) or 0
-  local item={itemID=id,name=NameFromSearchText(searchText,id) or ItemName(id),gold=g,silver=si,copper=c}
-  table.insert(DB.items,item); DB.selectedItemID=id
-  SetPriceBoxes(item.gold,item.silver,item.copper)
-  RefreshList(); Say("已添加："..item.name.."（ID "..id.."），最高单价 "..Money(PriceCap(item)).."。")
+  local copper=tonumber(_G.AHLS_CopperBox:GetText()) or 0
+  local item=FindListItem(id)
+  if item then
+    item.gold,item.silver,item.copper=g,si,copper
+    item.name=NameFromSearchText(searchText,id) or item.name or ItemName(id)
+    DB.selectedItemID=id
+    if state~="IDLE" then Reset("最高价格已修改，当前狙击流程已重置。") end
+    RefreshList()
+    Say("已设置 "..item.name.." 的最高单价："..Money(PriceCap(item)).."。")
+  else
+    item={itemID=id,name=NameFromSearchText(searchText,id) or ItemName(id),gold=g,silver=si,copper=copper}
+    table.insert(DB.items,item)
+    DB.selectedItemID=id
+    if state~="IDLE" then Reset("狙击清单已更新，当前流程已重置。") end
+    RefreshList()
+    Say("已添加 "..item.name.."，最高单价："..Money(PriceCap(item)).."。")
+  end
 end)
 local deleteItem=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-deleteItem:SetSize(82,27); deleteItem:SetPoint("LEFT",addCurrent,"RIGHT",8,0)
+deleteItem:SetSize(82,27); deleteItem:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-318)
 deleteItem:SetText("删除选中")
 deleteItem:SetScript("OnClick",function()
   local _,index=SelectedItem()
