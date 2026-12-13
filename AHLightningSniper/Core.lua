@@ -4,6 +4,8 @@ AHLightningSniperDB = AHLightningSniperDB or {}
 local DB = AHLightningSniperDB
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local stateStarted, ahIsOpen, bindingActive = 0, false, false
+local lastHotkey = "尚未收到空格事件"
+local diagText
 local bindingOwner = CreateFrame("Frame", "AHLightningSniperBindingOwner", UIParent)
 bindingOwner:Show()
 
@@ -88,7 +90,9 @@ local function Buy()
   Say("已请求购买 "..ItemName(candidate.itemID).." ×"..candidate.quantity.."，正在核对服务器实际报价。")
 end
 local function Hotkey()
-  if not ahIsOpen then return end
+  lastHotkey = "已收到空格事件：" .. date("%H:%M:%S")
+  if diagText then diagText:SetText(lastHotkey) end
+  if not ahIsOpen then Say("收到空格，但拍卖行未打开。"); return end
   if state=="IDLE" then StartSearch()
   elseif state=="WAIT_RESULTS" then Say("搜索结果尚未返回，不会重复搜索。")
   elseif state=="READY" then Buy()
@@ -97,14 +101,16 @@ end
 local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
 key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
 local function Bind(on)
-  if not SetOverrideBindingClick or bindingActive==on then return end
-  ClearOverrideBindings(bindingOwner)
+  if type(SetOverrideBindingClick)~="function" or bindingActive==on then return end
+  if type(ClearOverrideBindings)=="function" then pcall(ClearOverrideBindings,bindingOwner) end
   if on then
-    -- 使用明确的 LeftButton 点击绑定；绑定所有者保持显示，避免隐藏 owner 导致覆盖键位失效。
     bindingOwner:Show()
-    SetOverrideBindingClick(bindingOwner,true,"SPACE","AHLightningSniperHotkeyButton","LeftButton")
+    local ok,err=pcall(SetOverrideBindingClick,bindingOwner,true,"SPACE","AHLightningSniperHotkeyButton","LeftButton")
+    bindingActive=ok
+    if not ok then Say("空格绑定失败："..tostring(err)) end
+  else
+    bindingActive=false
   end
-  bindingActive=on
 end
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
@@ -131,8 +137,22 @@ MoneyBox("AHLS_SilverBox","银币",150,DB.silver or 0)
 MoneyBox("AHLS_CopperBox","铜币",282,DB.copper or 0)
 local save=CreateFrame("Button","AHLightningSniperSaveButton",panel,"UIPanelButtonTemplate")
 save:SetSize(82,30); save:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-16,-55); save:SetText("保存"); save:SetScript("OnClick",Save)
+local test=CreateFrame("Button","AHLightningSniperTestButton",panel,"UIPanelButtonTemplate")
+test:SetSize(104,28); test:SetPoint("BOTTOMRIGHT",panel,"BOTTOMRIGHT",-16,12); test:SetText("测试空格绑定")
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",16,14); hint:SetText("空格：第一次触发当前搜索，结果返回后第二次按限价购买。仅支持草药、矿石、布料等商品。")
+hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",16,25); hint:SetText("空格：第一次搜索，结果返回后第二次按限价购买。")
+diagText=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+diagText:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",16,10); diagText:SetText(lastHotkey)
+test:SetScript("OnClick",function()
+  local focusName="无"
+  if type(GetCurrentKeyBoardFocus)=="function" then
+    local ok,f=pcall(GetCurrentKeyBoardFocus)
+    if ok and f and type(f.GetName)=="function" then
+      local good,n=pcall(f.GetName,f); if good and n then focusName=n end
+    end
+  end
+  Say("诊断：AH打开="..tostring(ahIsOpen).."；空格绑定状态="..tostring(bindingActive).."；键盘焦点="..focusName.."；"..lastHotkey)
+end)
 local function Anchor()
   -- 面板始终属于 UIParent，是独立窗口；初次打开时停靠在拍卖行右侧，之后可自由拖动。
   if panel.userMoved then return end
@@ -206,9 +226,9 @@ SlashCmdList.AHLS=function(msg)
   if cmd=="status" or cmd=="" then Say("最高单价："..Money(Cap()).."；状态："..state); return end
   if cmd=="reset" then Reset("已重置。"); return end
   if cmd=="debug" then
-    local b=SearchButton()
-    local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
-    Say("AH打开="..tostring(ahIsOpen).."；搜索按钮="..tostring(b and b:GetName() or "未找到").."；空格绑定="..tostring(bindingActive).."；键盘焦点="..tostring(focus and focus:GetName() or "无").."；Commodity API="..tostring(C_AuctionHouse and C_AuctionHouse.GetNumCommoditySearchResults and C_AuctionHouse.GetCommoditySearchResultInfo and C_AuctionHouse.StartCommoditiesPurchase and C_AuctionHouse.ConfirmCommoditiesPurchase and true or false).."；结果事件=COMMODITY_SEARCH_RESULTS_UPDATED")
+    local api=C_AuctionHouse
+    local hasAPI=api and type(api.GetNumCommoditySearchResults)=="function" and type(api.GetCommoditySearchResultInfo)=="function" and type(api.StartCommoditiesPurchase)=="function" and type(api.ConfirmCommoditiesPurchase)=="function"
+    Say("AH打开="..tostring(ahIsOpen).."；空格绑定状态="..tostring(bindingActive).."；Commodity API="..tostring(not not hasAPI).."；"..lastHotkey)
     return
   end
   Say("命令：/ahsniper status、/ahsniper reset、/ahsniper debug")
