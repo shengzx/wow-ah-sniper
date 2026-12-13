@@ -1,7 +1,8 @@
 local ADDON = CreateFrame("Frame")
 local PREFIX = "|cff33ccff[AH闪电狙击]|r "
-AHLightningSniperDB = AHLightningSniperDB or {}
-local DB = AHLightningSniperDB
+-- 新版使用账号级 SavedVariables；首次升级时从旧角色级变量迁移数据。
+AHLightningSniperAccountDB = AHLightningSniperAccountDB or AHLightningSniperDB or {}
+local DB = AHLightningSniperAccountDB
 -- 恢复用户保存的整体音效音量（0-100）；未设置时不改动游戏原音量。
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
@@ -16,7 +17,7 @@ DB.selectedItemID = tonumber(DB.selectedItemID)
 local function SaveDB()
   DB.items = DB.items or {}
   DB.selectedItemID = tonumber(DB.selectedItemID)
-  AHLightningSniperDB = DB
+  AHLightningSniperAccountDB = DB
 end
 local currentSearchItemID = nil
 local currentSearchItemName = nil
@@ -330,7 +331,7 @@ local function Bind(on)
 end
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
-panel:SetSize(560,450)
+panel:SetSize(560,500)
 panel:SetFrameStrata("DIALOG")
 panel:SetClampedToScreen(true)
 panel:EnableMouse(true)
@@ -367,7 +368,7 @@ titleBar:SetVertexColor(0.22,0.15,0.045,0.95)
 
 local title=panel:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
 title:SetPoint("LEFT",titleBar,"LEFT",12,0)
-title:SetText("|cffffd45cAH闪电狙击|r  |cffd8c28a最高单价|r")
+title:SetText("|cffffd45c马小慧拍卖行狙击枪|r")
 
 local divider=panel:CreateTexture(nil,"ARTWORK")
 divider:SetColorTexture(0.72,0.53,0.20,0.65)
@@ -479,9 +480,9 @@ searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别|r")
 searchPreviewText:SetTextColor(0.78,0.76,0.70)
 local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
-listArea:SetSize(524,137)
+listArea:SetSize(524,177)
 local listContent=CreateFrame("Frame",nil,listArea)
-listContent:SetSize(500,137)
+listContent:SetSize(500,177)
 listArea:SetScrollChild(listContent)
 SetPriceBoxes=function(g,s,c)
   _G.AHLS_GoldBox:SetText(tostring(g or 0)); _G.AHLS_SilverBox:SetText(tostring(s or 0)); _G.AHLS_CopperBox:SetText(tostring(c or 0))
@@ -491,7 +492,7 @@ RefreshList=function()
   wipe(listRows)
   local selectedID=tonumber(DB.selectedItemID)
   UpdatePriceItemName()
-  listContent:SetHeight(math.max(137,#DB.items*20))
+  listContent:SetHeight(math.max(177,#DB.items*20))
   for i,item in ipairs(DB.items) do
     local row=CreateFrame("Button",nil,listContent)
     row:SetSize(500,19); row:SetPoint("TOPLEFT",listContent,"TOPLEFT",0,-((i-1)*20))
@@ -566,7 +567,7 @@ setMaximumPrice:SetScript("OnClick",function()
   end
 end)
 local deleteItem=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-deleteItem:SetSize(82,27); deleteItem:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-318)
+deleteItem:SetSize(82,27); deleteItem:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-358)
 deleteItem:SetText("删除选中")
 deleteItem:SetScript("OnClick",function()
   local _,index=SelectedItem()
@@ -614,7 +615,7 @@ local function StartAutoSniping()
 end
 autoButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 autoButton:SetSize(112,27)
-autoButton:SetPoint("TOPLEFT",panel,"TOPLEFT",390,-318)
+autoButton:SetPoint("TOPLEFT",panel,"TOPLEFT",390,-358)
 autoButton:SetScript("OnClick",function()
   if autoSniping then StopAutoSniping("自动狙击已停止。") else StartAutoSniping() end
 end)
@@ -629,7 +630,7 @@ end)
 UpdateAutoControls()
 minQuantityCheckbox=CreateFrame("CheckButton","AHLS_MinQuantityCheckbox",panel,"UICheckButtonTemplate")
 minQuantityCheckbox:SetSize(24,24)
-minQuantityCheckbox:SetPoint("TOPLEFT",panel,"TOPLEFT",385,-348)
+minQuantityCheckbox:SetPoint("TOPLEFT",panel,"TOPLEFT",385,-390)
 minQuantityCheckbox:SetChecked(DB.autoMinQuantity2)
 local minQuantityLabel=minQuantityCheckbox:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 minQuantityLabel:SetPoint("LEFT",minQuantityCheckbox,"RIGHT",2,0)
@@ -642,7 +643,7 @@ minQuantityCheckbox:SetScript("OnClick",function(self)
 end)
 -- 整体音效音量：调节游戏 Sound_SFXVolume，会影响游戏内其他音效；设置按角色保存。
 local soundLabel=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-soundLabel:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-355)
+soundLabel:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-420)
 soundLabel:SetText("音效音量")
 soundLabel:SetTextColor(1,0.84,0.42)
 local soundSlider=CreateFrame("Slider","AHLS_SoundVolumeSlider",panel,"OptionsSliderTemplate")
@@ -670,8 +671,8 @@ soundSlider:SetScript("OnValueChanged",function(_,value)
 end)
 local bottomDivider=panel:CreateTexture(nil,"ARTWORK")
 bottomDivider:SetColorTexture(0.45,0.35,0.18,0.45)
-bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-386)
-bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-386)
+bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-451)
+bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-451)
 bottomDivider:SetHeight(1)
 
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
@@ -682,7 +683,7 @@ hint:SetTextColor(0.88,0.86,0.80)
 -- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
 -- 拍卖行每次打开时自动读取 SavedVariables。
 local function LoadDB(showMessage)
-  local saved=AHLightningSniperDB
+  local saved=AHLightningSniperAccountDB
   if type(saved)~="table" then
     Say("获取失败：全局 SavedVariables AHLightningSniperDB 不是有效数据表（当前类型："..type(saved).."）。")
     return false
