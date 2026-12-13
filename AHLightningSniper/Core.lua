@@ -219,9 +219,9 @@ local function Save()
 end
 
 local priceItemName=panel:CreateFontString(nil,"OVERLAY","GameFontNormal")
-priceItemName:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-51)
+priceItemName:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-59)
 priceItemName:SetText("|cffd8c28a价格编辑对象：未选择（新物品默认价）|r")
-priceItemName:SetWidth(520)
+priceItemName:SetWidth(120)
 priceItemName:SetJustifyH("LEFT")
 
 local function UpdatePriceItemName()
@@ -236,13 +236,13 @@ end
 
 local function MoneyBox(name,label,x,value)
   local l=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-  l:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-76)
+  l:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-54)
   l:SetText(label)
   l:SetTextColor(1,0.84,0.42)
 
   local e=CreateFrame("EditBox",name,panel,"InputBoxTemplate")
-  e:SetSize(82,30)
-  e:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-91)
+  e:SetSize(72,30)
+  e:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-69)
   e:SetAutoFocus(false)
   e:SetNumeric(true)
   e:SetMaxLetters(7)
@@ -252,13 +252,13 @@ local function MoneyBox(name,label,x,value)
   e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
 end
 
-MoneyBox("AHLS_GoldBox","金币",20,DB.gold or 0)
-MoneyBox("AHLS_SilverBox","银币",132,DB.silver or 0)
-MoneyBox("AHLS_CopperBox","铜币",244,DB.copper or 0)
+MoneyBox("AHLS_GoldBox","金币",150,DB.gold or 0)
+MoneyBox("AHLS_SilverBox","银币",240,DB.silver or 0)
+MoneyBox("AHLS_CopperBox","铜币",330,DB.copper or 0)
 
 local save=CreateFrame("Button","AHLightningSniperSaveButton",panel,"UIPanelButtonTemplate")
-save:SetSize(96,30)
-save:SetPoint("TOPLEFT",panel,"TOPLEFT",370,-90)
+save:SetSize(112,30)
+save:SetPoint("TOPLEFT",panel,"TOPLEFT",420,-68)
 save:SetText("设为添加默认价")
 save:SetScript("OnClick",Save)
 
