@@ -6,7 +6,8 @@ local DB = AHLightningSniperDB
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local autoSniping, autoInterval, autoNextScanAt = false, 1.0, 0
-local autoButton, intervalButton
+DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
+local autoButton, intervalButton, minQuantityCheckbox
 DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
 
@@ -186,14 +187,14 @@ local function NameFromSearchText(searchText,id)
   if name and name~="" then return name end
   return id and ItemName(id) or nil
 end
-local function Cheapest(id)
+local function Cheapest(id,minQuantity)
   if not C_AuctionHouse or not C_AuctionHouse.GetNumCommoditySearchResults or not C_AuctionHouse.GetCommoditySearchResultInfo then return nil,"当前客户端缺少商品拍卖行查询接口。" end
   local n=C_AuctionHouse.GetNumCommoditySearchResults(id) or 0
   if n<1 then return nil,"当前搜索没有商品结果。" end
   local best
   for i=1,n do
     local info=C_AuctionHouse.GetCommoditySearchResultInfo(id,i)
-    if info and tonumber(info.unitPrice) and tonumber(info.quantity) and info.quantity>0 and not info.containsOwnerItem then
+    if info and tonumber(info.unitPrice) and tonumber(info.quantity) and info.quantity>0 and (not minQuantity or info.quantity>=minQuantity) and not info.containsOwnerItem then
       if not best or info.unitPrice<best.unitPrice then best=info end
     end
   end
@@ -292,8 +293,9 @@ local function Buy()
   if not activeItemID or tonumber(activeItemID)~=tonumber(selected.itemID) then Say("当前结果不是选中目标的搜索结果，请重新搜索。"); return end
   local cap=PriceCap(selected)
   if cap<=0 then Reset("请先为当前清单物品设置大于 0 的最高单价。"); return end
-  local r,err=Cheapest(activeItemID)
-  if not r then Reset(err); return end
+  local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
+  local r,err=Cheapest(activeItemID,minQuantity)
+  if not r then Reset(err or "没有符合最低购买数量的挂单。"); return end
   if r.unitPrice>=cap then Reset("最低单价 "..Money(r.unitPrice).." 不低于上限 "..Money(cap).."，本次放弃。"); return end
   candidate={itemID=activeItemID,quantity=r.quantity,listedUnitPrice=r.unitPrice,cap=cap,itemName=selected.name}
   state,stateStarted="BUYING",GetTime()
@@ -608,7 +610,7 @@ local function StartAutoSniping()
   autoSniping=true
   autoNextScanAt=GetTime()
   UpdateAutoControls()
-  Say("自动狙击已启动："..tostring(selected.name or ItemName(selected.itemID)).."，每 "..string.format("%.1f",autoInterval).." 秒发起一次搜索；发现低价后报警并暂停，按空格确认购买。")
+  Say("自动狙击已启动："..tostring(selected.name or ItemName(selected.itemID)).."，每 "..string.format("%.1f",autoInterval).." 秒发起一次搜索；"..(DB.autoMinQuantity2 and "忽略数量为 1 的挂单；" or "").."发现低价后报警并暂停，按空格确认购买。")
 end
 autoButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 autoButton:SetSize(112,27)
@@ -625,6 +627,19 @@ intervalButton:SetScript("OnClick",function()
   Say("自动搜索间隔已设为 "..string.format("%.1f",autoInterval).." 秒。注意：实际搜索仍受服务器响应和拍卖行接口节流限制。")
 end)
 UpdateAutoControls()
+minQuantityCheckbox=CreateFrame("CheckButton","AHLS_MinQuantityCheckbox",panel,"UICheckButtonTemplate")
+minQuantityCheckbox:SetSize(24,24)
+minQuantityCheckbox:SetPoint("TOPLEFT",panel,"TOPLEFT",385,-348)
+minQuantityCheckbox:SetChecked(DB.autoMinQuantity2)
+local minQuantityLabel=minQuantityCheckbox:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+minQuantityLabel:SetPoint("LEFT",minQuantityCheckbox,"RIGHT",2,0)
+minQuantityLabel:SetText("只购买数量 ≥ 2")
+minQuantityCheckbox:SetScript("OnClick",function(self)
+  DB.autoMinQuantity2=self:GetChecked() and true or false
+  SaveDB()
+  if state=="READY" and autoSniping then Reset("购买数量条件已修改，重新搜索后生效。") end
+  Say(DB.autoMinQuantity2 and "已开启：自动狙击忽略数量为 1 的挂单。" or "已关闭：自动狙击不再限制挂单数量。")
+end)
 -- 整体音效音量：调节游戏 Sound_SFXVolume，会影响游戏内其他音效；设置按角色保存。
 local soundLabel=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
 soundLabel:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-355)
@@ -675,6 +690,8 @@ local function LoadDB(showMessage)
   DB=saved
   if type(DB.items)~="table" then DB.items={} end
   DB.selectedItemID=tonumber(DB.selectedItemID)
+  DB.autoMinQuantity2=DB.autoMinQuantity2==true
+  if minQuantityCheckbox then minQuantityCheckbox:SetChecked(DB.autoMinQuantity2) end
   local selected=SelectedItem()
   if selected then
     currentSearchItemID=tonumber(selected.itemID)
@@ -725,7 +742,8 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       activeItemID=id
       local selected=SelectedItem()
       if selected and tonumber(selected.itemID)==tonumber(id) then
-        local best,why=Cheapest(id)
+        local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
+        local best,why=Cheapest(id,minQuantity)
         if best then
           Say(tostring(selected.name or ItemName(id)).."｜当前最低价："..Money(best.unitPrice).."/个｜数量："..tostring(best.quantity))
         else
