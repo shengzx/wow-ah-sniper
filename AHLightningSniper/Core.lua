@@ -231,9 +231,18 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     Say("报价符合上限："..Money(unit).."/个，正在确认成交。")
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if state=="BUYING" then Reset("商品价格已不可用，未购买。") end
+  elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
+    -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
+    if candidate and (state=="BUYING" or state=="CONFIRMING") then
+      local id,qty=candidate.itemID,candidate.quantity
+      local unit=quote and quote.unitPrice or candidate.listedUnitPrice
+      local total=quote and quote.totalPrice or unit*qty
+      Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。")
+      Reset()
+    end
   elseif event=="COMMODITY_PURCHASED" then
     local id,qty=...
-    if candidate and id==candidate.itemID then
+    if candidate and id==candidate.itemID and (state=="BUYING" or state=="CONFIRMING") then
       qty=tonumber(qty) or candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
