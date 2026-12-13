@@ -178,8 +178,8 @@ panel:Hide()
 -- 显式铺满整个面板的底色纹理，避免客户端 SetBackdrop 不生效时只显示标题栏。
 local fullPanelBG=panel:CreateTexture(nil,"BACKGROUND")
 fullPanelBG:SetAllPoints(panel)
-fullPanelBG:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Background")
-fullPanelBG:SetVertexColor(0.045,0.035,0.020,0.97)
+fullPanelBG:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+fullPanelBG:SetVertexColor(0.008,0.006,0.003,1)
 
 -- 深色面板背景 + 金色边框；保留对旧客户端 SetBackdrop 的兼容。
 if panel.SetBackdrop then
@@ -189,7 +189,7 @@ if panel.SetBackdrop then
     tile=true,tileSize=16,edgeSize=16,
     insets={left=4,right=4,top=4,bottom=4}
   })
-  if panel.SetBackdropColor then panel:SetBackdropColor(0.035,0.025,0.012,0.96) end
+  if panel.SetBackdropColor then panel:SetBackdropColor(0.008,0.006,0.003,1) end
   if panel.SetBackdropBorderColor then panel:SetBackdropBorderColor(0.78,0.58,0.20,1) end
 end
 
@@ -218,15 +218,30 @@ local function Save()
   Say("最高单价已保存："..Money(Cap()))
 end
 
+local priceItemName=panel:CreateFontString(nil,"OVERLAY","GameFontNormal")
+priceItemName:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-51)
+priceItemName:SetText("|cffd8c28a价格编辑对象：未选择（新物品默认价）|r")
+priceItemName:SetWidth(520)
+priceItemName:SetJustifyH("LEFT")
+
+local function UpdatePriceItemName()
+  local item=SelectedItem()
+  if item then
+    priceItemName:SetText("|cffffd45c"..tostring(item.name or ItemName(item.itemID)).."|r |cffd8c28a最高单价|r")
+  else
+    priceItemName:SetText("|cffd8c28a价格编辑对象：未选择（新物品默认价）|r")
+  end
+end
+
 local function MoneyBox(name,label,x,value)
   local l=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-  l:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-54)
+  l:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-76)
   l:SetText(label)
   l:SetTextColor(1,0.84,0.42)
 
   local e=CreateFrame("EditBox",name,panel,"InputBoxTemplate")
   e:SetSize(82,30)
-  e:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-69)
+  e:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-91)
   e:SetAutoFocus(false)
   e:SetNumeric(true)
   e:SetMaxLetters(7)
@@ -242,7 +257,7 @@ MoneyBox("AHLS_CopperBox","铜币",244,DB.copper or 0)
 
 local save=CreateFrame("Button","AHLightningSniperSaveButton",panel,"UIPanelButtonTemplate")
 save:SetSize(96,30)
-save:SetPoint("TOPLEFT",panel,"TOPLEFT",370,-68)
+save:SetPoint("TOPLEFT",panel,"TOPLEFT",370,-90)
 save:SetText("设为添加默认价")
 save:SetScript("OnClick",Save)
 
@@ -268,6 +283,7 @@ RefreshList=function()
   for _,row in ipairs(listRows) do row:Hide(); row:SetParent(nil) end
   wipe(listRows)
   local selectedID=tonumber(DB.selectedItemID)
+  UpdatePriceItemName()
   listContent:SetHeight(math.max(142,#DB.items*20))
   for i,item in ipairs(DB.items) do
     local row=CreateFrame("Button",nil,listContent)
@@ -282,6 +298,7 @@ RefreshList=function()
       if tonumber(DB.selectedItemID)==tonumber(item.itemID) then DB.selectedItemID=nil
       else DB.selectedItemID=tonumber(item.itemID) end
       if tonumber(DB.selectedItemID)==tonumber(item.itemID) then SetPriceBoxes(item.gold,item.silver,item.copper) end
+      UpdatePriceItemName()
       if state~="IDLE" then Reset("狙击目标已切换，当前流程已安全重置。") end
       RefreshList()
     end)
@@ -302,6 +319,7 @@ addCurrent:SetScript("OnClick",function()
   local c=tonumber(_G.AHLS_CopperBox:GetText()) or 0
   local item={itemID=id,name=ItemName(id),gold=g,silver=si,copper=c}
   table.insert(DB.items,item); DB.selectedItemID=id
+  SetPriceBoxes(item.gold,item.silver,item.copper)
   RefreshList(); Say("已添加："..item.name.."（ID "..id.."），最高单价 "..Money(PriceCap(item)).."。")
 end)
 local deleteItem=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
@@ -312,6 +330,7 @@ deleteItem:SetScript("OnClick",function()
   if not index then Say("请先选中要删除的清单项目。"); return end
   local name=DB.items[index].name or tostring(DB.items[index].itemID)
   table.remove(DB.items,index); DB.selectedItemID=nil
+  UpdatePriceItemName()
   if state~="IDLE" then Reset("清单项目已删除，当前流程已重置。") end
   RefreshList(); Say("已从狙击清单删除："..name)
 end)
