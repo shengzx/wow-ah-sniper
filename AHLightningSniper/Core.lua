@@ -3,6 +3,24 @@ local PREFIX = "|cff33ccff[AH闪电狙击]|r "
 AHLightningSniperDB = AHLightningSniperDB or {}
 local DB = AHLightningSniperDB
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
+DB.items = DB.items or {}
+DB.selectedItemID = tonumber(DB.selectedItemID)
+
+-- 显式把运行中的数据库表重新绑定到 SavedVariables 名称。
+-- 游戏会在 /reload 或退出时自动序列化该全局表，无需手动调用保存 API。
+local function SaveDB()
+  DB.items = DB.items or {}
+  DB.selectedItemID = tonumber(DB.selectedItemID)
+  AHLightningSniperDB = DB
+end
+local currentSearchItemID = nil
+local currentSearchItemName = nil
+local lastSearchText = nil
+local searchPollElapsed = 0
+local searchPreviewText = nil
+local listRows = {}
+local SetPriceBoxes
+local ResolveItemID
 local stateStarted, ahIsOpen, bindingActive = 0, false, false
 local lastHotkey = "尚未收到空格事件"
 local diagText
@@ -12,6 +30,17 @@ bindingOwner:Show()
 local function Say(s) if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. tostring(s)) end end
 local function Cap()
   return math.max(0, math.floor((tonumber(DB.gold) or 0)*10000 + (tonumber(DB.silver) or 0)*100 + (tonumber(DB.copper) or 0)))
+end
+local function PriceCap(item)
+  if not item then return 0 end
+  return math.max(0, math.floor((tonumber(item.gold) or 0)*10000 + (tonumber(item.silver) or 0)*100 + (tonumber(item.copper) or 0)))
+end
+local function SplitMoney(v)
+  v=math.max(0,math.floor(tonumber(v) or 0))
+  return math.floor(v/10000),math.floor((v%10000)/100),v%100
+end
+local function FindListItem(id)
+  for i,item in ipairs(DB.items) do if tonumber(item.itemID)==tonumber(id) then return item,i end end
 end
 local function Money(v)
   v=math.max(0,math.floor(tonumber(v) or 0))
@@ -29,6 +58,12 @@ local function Reset(msg)
   state,activeItemID,candidate,quote="IDLE",nil,nil,nil; stateStarted=0
   if msg then Say(msg) end
 end
+local function SelectedItem()
+  local id=tonumber(DB.selectedItemID)
+  if not id then return nil end
+  return FindListItem(id)
+end
+local RefreshList
 local function Usable(b)
   if not b or type(b.Click)~="function" then return false end
   if b.IsObjectType and not b:IsObjectType("Button") then return false end
@@ -36,11 +71,12 @@ local function Usable(b)
   if b.IsEnabled and not b:IsEnabled() then return false end
   return true
 end
-local function SearchText()
+local function SearchEditBox()
   local ah,browse=_G.AuctionHouseFrame,_G.AuctionFrame
   local candidates={
-    ah and ah.SearchBar and ah.SearchBar.SearchBox,
     ah and ah.SearchBar and ah.SearchBar.SearchBox and ah.SearchBar.SearchBox.EditBox,
+    ah and ah.SearchBar and ah.SearchBar.SearchBox,
+    ah and ah.BrowseFrame and ah.BrowseFrame.SearchBar and ah.BrowseFrame.SearchBar.SearchBox and ah.BrowseFrame.SearchBar.SearchBox.EditBox,
     ah and ah.BrowseFrame and ah.BrowseFrame.SearchBar and ah.BrowseFrame.SearchBar.SearchBox,
     ah and ah.BrowseFrame and ah.BrowseFrame.SearchBox,
     browse and browse.SearchBox,
@@ -48,26 +84,129 @@ local function SearchText()
     _G.AuctionFrameBrowseSearchBox,
     _G.BrowseName
   }
-  for i=1,8 do
+  for i=1,#candidates do
     local box=candidates[i]
-    if box and type(box.GetText)=="function" then
-      local ok,value=pcall(box.GetText,box)
-      if ok and type(value)=="string" and value:match("%S") then return value end
-    end
+    if box and type(box.GetText)=="function" and type(box.SetText)=="function" then return box end
   end
 end
-local function ResolveItemID(searchText)
+local function SearchText()
+  local box=SearchEditBox()
+  if box then
+    local ok,value=pcall(box.GetText,box)
+    if ok and type(value)=="string" and value:match("%S") then return value end
+  end
+end
+local function SearchUIDiagnostics()
+  Say("===== 拍卖行搜索框诊断开始 =====")
+  local ah,browse=_G.AuctionHouseFrame,_G.AuctionFrame
+  Say("AuctionHouseFrame="..tostring(ah).."；显示="..tostring(ah and ah.IsShown and ah:IsShown()))
+  Say("AuctionFrame="..tostring(browse).."；显示="..tostring(browse and browse.IsShown and browse:IsShown()))
+  local candidates={
+    {"AuctionHouseFrame.SearchBar.SearchBox.EditBox",ah and ah.SearchBar and ah.SearchBar.SearchBox and ah.SearchBar.SearchBox.EditBox},
+    {"AuctionHouseFrame.SearchBar.SearchBox",ah and ah.SearchBar and ah.SearchBar.SearchBox},
+    {"AuctionHouseFrame.BrowseFrame.SearchBar.SearchBox.EditBox",ah and ah.BrowseFrame and ah.BrowseFrame.SearchBar and ah.BrowseFrame.SearchBar.SearchBox and ah.BrowseFrame.SearchBar.SearchBox.EditBox},
+    {"AuctionHouseFrame.BrowseFrame.SearchBar.SearchBox",ah and ah.BrowseFrame and ah.BrowseFrame.SearchBar and ah.BrowseFrame.SearchBar.SearchBox},
+    {"AuctionHouseFrame.BrowseFrame.SearchBox",ah and ah.BrowseFrame and ah.BrowseFrame.SearchBox},
+    {"AuctionFrame.SearchBox",browse and browse.SearchBox},
+    {"AuctionFrameBrowse.SearchBox",_G.AuctionFrameBrowse and _G.AuctionFrameBrowse.SearchBox},
+    {"AuctionFrameBrowseSearchBox",_G.AuctionFrameBrowseSearchBox},
+    {"BrowseName",_G.BrowseName}
+  }
+  for _,entry in ipairs(candidates) do
+    local path,obj=entry[1],entry[2]
+    if obj then
+      local value="<无 GetText>"
+      if type(obj.GetText)=="function" then
+        local ok,v=pcall(obj.GetText,obj)
+        value=ok and tostring(v or "") or ("<读取失败:"..tostring(v)..">")
+      end
+      local name="<匿名>"
+      if type(obj.GetName)=="function" then local ok,v=pcall(obj.GetName,obj); if ok and v then name=v end end
+      Say(path.." => 存在；名称="..name.."；文本="..value)
+    else
+      Say(path.." => 不存在")
+    end
+  end
+  local focus=type(GetCurrentKeyBoardFocus)=="function" and GetCurrentKeyBoardFocus() or nil
+  if focus then
+    local name=type(focus.GetName)=="function" and focus:GetName() or "<匿名>"
+    local value=type(focus.GetText)=="function" and focus:GetText() or "<无文本>"
+    Say("当前键盘焦点="..tostring(name).."；文本="..tostring(value))
+  else
+    Say("当前键盘焦点=无")
+  end
+  local value=SearchText()
+  Say("插件当前实际读取到的搜索文本="..tostring(value))
+  Say("插件识别到的物品ID="..tostring(ResolveItemID(value)))
+  Say("===== 诊断结束：请复制以上聊天框内容 =====")
+end
+local function SetSearchText(value)
+  local box=SearchEditBox()
+  if not box then return false end
+  local ok=pcall(box.SetText,box,tostring(value or ""))
+  if ok then
+    if box.ClearFocus then box:ClearFocus() end
+    return true
+  end
+  return false
+end
+ResolveItemID=function(searchText)
   if not searchText then return nil end
-  local id
+  searchText=tostring(searchText)
+  -- 完整物品链接是最可靠的来源。
+  local id=tonumber(searchText:match("|Hitem:(%d+)"))
+  if id then return id end
+  -- 不同客户端对 GetItemInfoInstant(name) 的支持不一致，依次尝试名称查询。
   if type(GetItemInfoInstant)=="function" then
     local ok,a=pcall(GetItemInfoInstant,searchText)
-    if ok then id=tonumber(a) end
+    if ok and tonumber(a) then return tonumber(a) end
   end
-  if not id and C_Item and type(C_Item.GetItemInfoInstant)=="function" then
+  if C_Item and type(C_Item.GetItemInfoInstant)=="function" then
     local ok,a=pcall(C_Item.GetItemInfoInstant,searchText)
-    if ok then id=tonumber(a) end
+    if ok and tonumber(a) then return tonumber(a) end
   end
-  return id
+  -- Forever 搜索框可能只接收物品名称。此时从玩家背包反查同名物品的真实 ID。
+  local bags=C_Container
+  local getSlots=bags and bags.GetContainerNumSlots
+  local getID=bags and bags.GetContainerItemID
+  local getLink=bags and bags.GetContainerItemLink
+  if type(getSlots)~="function" then getSlots=GetContainerNumSlots end
+  if type(getID)~="function" then getID=GetContainerItemID end
+  if type(getLink)~="function" then getLink=GetContainerItemLink end
+  if type(getSlots)=="function" and type(getID)=="function" then
+    for bag=0,NUM_BAG_SLOTS or 4 do
+      local okSlots,count=pcall(getSlots,bag)
+      if okSlots and tonumber(count) then
+        for slot=1,count do
+          local okID,bagID=pcall(getID,bag,slot)
+          bagID=okID and tonumber(bagID) or nil
+          if bagID then
+            local bagName
+            if type(getLink)=="function" then
+              local okLink,link=pcall(getLink,bag,slot)
+              if okLink and link then bagName=link:match("|h%[(.-)%]|h") end
+            end
+            if not bagName then bagName=ItemName(bagID) end
+            if bagName and bagName==searchText then return bagID end
+          end
+        end
+      end
+    end
+  end
+  -- 最后尝试由缓存物品信息解析名称。
+  if type(GetItemInfo)=="function" then
+    local ok,name,link=pcall(GetItemInfo,searchText)
+    if ok then
+      local found=tonumber(link and link:match("|Hitem:(%d+)"))
+      if found then return found end
+    end
+  end
+  return nil
+end
+local function NameFromSearchText(searchText,id)
+  local name=searchText and tostring(searchText):match("|h%[(.-)%]|h")
+  if name and name~="" then return name end
+  return id and ItemName(id) or nil
 end
 local function Cheapest(id)
   if not C_AuctionHouse or not C_AuctionHouse.GetNumCommoditySearchResults or not C_AuctionHouse.GetCommoditySearchResultInfo then return nil,"当前客户端缺少商品拍卖行查询接口。" end
@@ -83,35 +222,103 @@ local function Cheapest(id)
   if not best then return nil,"没有可购买的有效挂单。" end
   return best
 end
-local function StartSearch()
+local function SearchAuctionHouseUI(itemID,itemName)
+  local ah=_G.AuctionHouseFrame
+  local name=tostring(itemName or ItemName(itemID) or "")
+  if not ah or not ah:IsShown() then
+    Say("已识别物品，但 AuctionHouseFrame 未显示；无法刷新拍卖行页面。")
+    return false
+  end
+  -- 先切换到购买/浏览页面。部分客户端在其他页签下 SearchBar 虽存在但不可用。
+  if ah.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
+    local ok,err=pcall(ah.SetDisplayMode,ah,AuctionHouseFrameDisplayMode.Buy)
+    if not ok then Say("切换拍卖行购买页面失败："..tostring(err)); return false end
+  end
+  local bar=ah.SearchBar
+  if not bar then
+    Say("拍卖行购买页面没有 SearchBar；当前客户端 UI 结构与预期不同。")
+    return false
+  end
+  -- 优先调用 AuctionHouseFrame 的公开方法，再由搜索栏执行 StartSearch。
+  if type(ah.SetSearchText)=="function" then
+    local ok,result=pcall(ah.SetSearchText,ah,name)
+    if not ok or result==false then
+      Say("AuctionHouseFrame:SetSearchText 失败："..tostring(result))
+      return false
+    end
+  elseif type(bar.SetSearchText)=="function" then
+    local ok,err=pcall(bar.SetSearchText,bar,name)
+    if not ok then Say("SearchBar:SetSearchText 失败："..tostring(err)); return false end
+  elseif bar.SearchBox and type(bar.SearchBox.SetText)=="function" then
+    bar.SearchBox:SetText(name)
+  else
+    Say("拍卖行搜索栏没有可用的文字输入控件。")
+    return false
+  end
+  if type(bar.StartSearch)=="function" then
+    local ok,err=pcall(bar.StartSearch,bar)
+    if not ok then Say("SearchBar:StartSearch 调用失败："..tostring(err)); return false end
+    Say("已调用拍卖行界面搜索流程："..name.."。")
+    return true
+  end
+  -- 最后尝试真实搜索按钮的 OnClick，而不是只改变输入框内容。
+  local buttons={
+    bar.SearchButton,
+    bar.SearchBox and bar.SearchBox.SearchButton,
+    ah.SearchButton,
+    _G.AuctionHouseFrameSearchBarSearchButton
+  }
+  for i=1,#buttons do
+    local button=buttons[i]
+    if Usable(button) then
+      local ok,err=pcall(button.Click,button)
+      if ok then Say("已触发拍卖行搜索按钮："..name.."。"); return true end
+    end
+  end
+  Say("搜索文字已填入，但找不到 StartSearch 或可用搜索按钮；未能确认页面刷新。")
+  return false
+end
+local function SearchAuctionItem(itemID,forSniping)
   local api=C_AuctionHouse
   if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
-    Say("当前客户端没有可用的原生拍卖行搜索 API。"); return
+    Say("当前客户端没有可用的原生拍卖行搜索 API。"); return false
   end
-  local searchText=SearchText()
-  if not searchText then
-    Say("没有读取到拍卖行搜索框内容。请先在拍卖行搜索框输入物品名称，再按空格。"); return
-  end
-  local itemID=ResolveItemID(searchText)
-  if not itemID or itemID<=0 then
-    Say("无法把搜索文字识别为已知物品："..searchText.."。请使用物品完整名称，并确认客户端已缓存该物品。"); return
-  end
+  itemID=tonumber(itemID)
+  if not itemID or itemID<=0 then Say("无法搜索：物品 ID 无效。"); return false end
   local okKey,itemKey=pcall(api.MakeItemKey,itemID)
-  if not okKey or not itemKey then Reset("创建物品搜索键失败："..tostring(itemKey)); return end
-  state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
-  stateStarted=GetTime()
+  if not okKey or not itemKey then
+    if forSniping then Reset("创建物品搜索键失败："..tostring(itemKey))
+    else Say("创建物品搜索键失败："..tostring(itemKey)) end
+    return false
+  end
+  if forSniping then
+    state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
+    stateStarted=GetTime()
+  end
   local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
-  if not ok then Reset("调用原生搜索 API 失败："..tostring(err)); return end
-  Say("已调用原生搜索 API："..ItemName(itemID).."（ID "..itemID.."）。等待服务器返回结果。")
+  if not ok then
+    if forSniping then Reset("调用原生搜索 API 失败："..tostring(err))
+    else Say("调用原生拍卖行搜索失败："..tostring(err)) end
+    return false
+  end
+  Say("已发送物品 ID 查询："..ItemName(itemID).."（ID "..itemID.."）。")
+  return true
+end
+local function StartSearch()
+  local selected=SelectedItem()
+  if not selected then Say("请先在狙击清单中选中一个目标；没有目标时空格不会搜索或购买。"); return end
+  SearchAuctionItem(selected.itemID,true)
 end
 local function Buy()
-  if not activeItemID then Say("还没有取得商品搜索结果，请先搜索并等待结果返回。"); return end
-  local cap=Cap()
-  if cap<=0 then Reset("请先设置大于 0 的最高单价。"); return end
+  local selected=SelectedItem()
+  if not selected then Reset("当前没有选中的狙击目标。"); return end
+  if not activeItemID or tonumber(activeItemID)~=tonumber(selected.itemID) then Say("当前结果不是选中目标的搜索结果，请重新搜索。"); return end
+  local cap=PriceCap(selected)
+  if cap<=0 then Reset("请先为当前清单物品设置大于 0 的最高单价。"); return end
   local r,err=Cheapest(activeItemID)
   if not r then Reset(err); return end
   if r.unitPrice>=cap then Reset("最低单价 "..Money(r.unitPrice).." 不低于上限 "..Money(cap).."，本次放弃。"); return end
-  candidate={itemID=activeItemID,quantity=r.quantity,listedUnitPrice=r.unitPrice,cap=cap}
+  candidate={itemID=activeItemID,quantity=r.quantity,listedUnitPrice=r.unitPrice,cap=cap,itemName=selected.name}
   state,stateStarted="BUYING",GetTime()
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then Reset("发起购买报价失败："..tostring(e)); return end
@@ -121,6 +328,7 @@ local function Hotkey()
   lastHotkey = "已收到空格事件：" .. date("%H:%M:%S")
   if diagText then diagText:SetText(lastHotkey) end
   if not ahIsOpen then Say("收到空格，但拍卖行未打开。"); return end
+  if not SelectedItem() then Say("狙击清单没有选中目标，空格不会执行搜索或购买。"); return end
   if state=="IDLE" then StartSearch()
   elseif state=="WAIT_RESULTS" then Say("搜索结果尚未返回，不会重复搜索。")
   elseif state=="READY" then Buy()
@@ -145,7 +353,7 @@ local function Bind(on)
 end
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
-panel:SetSize(500,178)
+panel:SetSize(560,410)
 panel:SetFrameStrata("DIALOG")
 panel:SetClampedToScreen(true)
 panel:EnableMouse(true)
@@ -157,8 +365,8 @@ panel:Hide()
 -- 显式铺满整个面板的底色纹理，避免客户端 SetBackdrop 不生效时只显示标题栏。
 local fullPanelBG=panel:CreateTexture(nil,"BACKGROUND")
 fullPanelBG:SetAllPoints(panel)
-fullPanelBG:SetTexture("Interface\\DialogFrame\\UI-DialogBox-Background")
-fullPanelBG:SetVertexColor(0.045,0.035,0.020,0.97)
+fullPanelBG:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+fullPanelBG:SetVertexColor(0.008,0.006,0.003,1)
 
 -- 深色面板背景 + 金色边框；保留对旧客户端 SetBackdrop 的兼容。
 if panel.SetBackdrop then
@@ -168,7 +376,7 @@ if panel.SetBackdrop then
     tile=true,tileSize=16,edgeSize=16,
     insets={left=4,right=4,top=4,bottom=4}
   })
-  if panel.SetBackdropColor then panel:SetBackdropColor(0.035,0.025,0.012,0.96) end
+  if panel.SetBackdropColor then panel:SetBackdropColor(0.008,0.006,0.003,1) end
   if panel.SetBackdropBorderColor then panel:SetBackdropBorderColor(0.78,0.58,0.20,1) end
 end
 
@@ -190,11 +398,68 @@ divider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-43)
 divider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-43)
 divider:SetHeight(1)
 
-local function Save()
-  DB.gold=tonumber(_G.AHLS_GoldBox:GetText()) or 0
-  DB.silver=tonumber(_G.AHLS_SilverBox:GetText()) or 0
-  DB.copper=tonumber(_G.AHLS_CopperBox:GetText()) or 0
-  Say("最高单价已保存："..Money(Cap()))
+-- 物品名称使用独立的深色边框框体，和金币/银币/铜币输入框严格同排。
+local priceItemBox=CreateFrame("Frame",nil,panel)
+priceItemBox:SetSize(120,30)
+priceItemBox:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-69)
+local priceItemBG=priceItemBox:CreateTexture(nil,"BACKGROUND")
+priceItemBG:SetAllPoints(priceItemBox)
+priceItemBG:SetTexture("Interface\\\\Tooltips\\\\UI-Tooltip-Background")
+priceItemBG:SetVertexColor(0.10,0.075,0.025,1)
+local priceItemBorder=priceItemBox:CreateTexture(nil,"BORDER")
+priceItemBorder:SetPoint("TOPLEFT",priceItemBox,"TOPLEFT",0,0)
+priceItemBorder:SetPoint("BOTTOMRIGHT",priceItemBox,"BOTTOMRIGHT",0,0)
+priceItemBorder:SetTexture("Interface\\\\Tooltips\\\\UI-Tooltip-Border")
+priceItemBorder:SetVertexColor(0.78,0.58,0.20,0.9)
+local priceItemName=priceItemBox:CreateFontString(nil,"OVERLAY","GameFontHighlightLarge")
+priceItemName:SetPoint("LEFT",priceItemBox,"LEFT",4,0)
+priceItemName:SetPoint("RIGHT",priceItemBox,"RIGHT",-4,0)
+priceItemName:SetJustifyH("CENTER")
+priceItemName:SetWordWrap(false)
+priceItemName:SetText("|cffd8c28a待添加物品|r")
+
+local function UpdatePriceItemName()
+  local id=tonumber(currentSearchItemID)
+  local item=id and FindListItem(id) or nil
+  if id then
+    local name=currentSearchItemName or (item and item.name) or ItemName(id)
+    priceItemName:SetText("|cffffd45c"..tostring(name).."|r")
+  else
+    item=SelectedItem()
+    if item then
+      priceItemName:SetText("|cffffd45c"..tostring(item.name or ItemName(item.itemID)).."|r")
+    else
+      priceItemName:SetText("|cffd8c28a待添加物品|r")
+    end
+  end
+end
+local function SyncSearchItem()
+  local searchText=SearchText()
+  if searchText==lastSearchText then return end
+  lastSearchText=searchText
+  local id=ResolveItemID(searchText)
+  currentSearchItemID=id
+  currentSearchItemName=NameFromSearchText(searchText,id)
+  if id then
+    local item=FindListItem(id)
+    -- 搜索框切换到清单物品时同步其保存价格；未收录物品则显示 0，不沿用上一个物品的价格。
+    DB.selectedItemID=item and id or nil
+    if item then SetPriceBoxes(item.gold,item.silver,item.copper)
+    else SetPriceBoxes(0,0,0) end
+    -- Shift+左键在 Forever 客户端可能只填入纯物品名称，而不是物品链接。
+    -- 只要搜索框内容发生变化且能精确解析出物品 ID，就直接调用拍卖行原生搜索栏。
+    -- 普通未识别的输入（例如正在输入的半截文字）不会触发搜索。
+    local plainName=currentSearchItemName or ItemName(id)
+    if state~="IDLE" then Reset("搜索物品已切换，旧的狙击流程已重置。") end
+    -- 如果输入的是完整物品链接，先规范成纯名称；纯名称则不再重复改写搜索框。
+    if searchText and tostring(searchText):match("|Hitem:%d+") then
+      SetSearchText(plainName)
+      lastSearchText=plainName
+    end
+    SearchAuctionHouseUI(id,plainName)
+  end
+  UpdatePriceItemName()
+  if RefreshList then RefreshList() end
 end
 
 local function MoneyBox(name,label,x,value)
@@ -204,36 +469,153 @@ local function MoneyBox(name,label,x,value)
   l:SetTextColor(1,0.84,0.42)
 
   local e=CreateFrame("EditBox",name,panel,"InputBoxTemplate")
-  e:SetSize(82,30)
+  e:SetSize(72,30)
   e:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-69)
   e:SetAutoFocus(false)
   e:SetNumeric(true)
   e:SetMaxLetters(7)
   e:SetFontObject(GameFontHighlightLarge)
   e:SetText(tostring(value or 0))
-  e:SetScript("OnEnterPressed",function(self) self:ClearFocus(); Save() end)
+  e:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
   e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
 end
 
-MoneyBox("AHLS_GoldBox","金币",20,DB.gold or 0)
-MoneyBox("AHLS_SilverBox","银币",132,DB.silver or 0)
-MoneyBox("AHLS_CopperBox","铜币",244,DB.copper or 0)
+MoneyBox("AHLS_GoldBox","金币",150,DB.gold or 0)
+MoneyBox("AHLS_SilverBox","银币",240,DB.silver or 0)
+MoneyBox("AHLS_CopperBox","铜币",330,DB.copper or 0)
 
-local save=CreateFrame("Button","AHLightningSniperSaveButton",panel,"UIPanelButtonTemplate")
-save:SetSize(96,30)
-save:SetPoint("TOPLEFT",panel,"TOPLEFT",370,-68)
-save:SetText("保存价格")
-save:SetScript("OnClick",Save)
-
+-- 狙击清单：从拍卖行原生商品搜索结果取得 itemID，保存后狙击阶段只使用 ID，不做名称解析或网络查询。
+local listTitle=panel:CreateFontString(nil,"OVERLAY","GameFontNormal")
+listTitle:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-122)
+listTitle:SetText("狙击清单（单选目标）")
+listTitle:SetTextColor(1,0.84,0.42)
+local listHint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+listHint:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-142)
+listHint:SetText("Shift+左键把物品放入拍卖行搜索框，即可同步识别；无拍卖行货物也能加入清单。")
+listHint:SetTextColor(0.78,0.76,0.70)
+searchPreviewText=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+searchPreviewText:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-153)
+searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别|r")
+searchPreviewText:SetTextColor(0.78,0.76,0.70)
+local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
+listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-169)
+listArea:SetSize(524,137)
+local listContent=CreateFrame("Frame",nil,listArea)
+listContent:SetSize(500,137)
+listArea:SetScrollChild(listContent)
+SetPriceBoxes=function(g,s,c)
+  _G.AHLS_GoldBox:SetText(tostring(g or 0)); _G.AHLS_SilverBox:SetText(tostring(s or 0)); _G.AHLS_CopperBox:SetText(tostring(c or 0))
+end
+RefreshList=function()
+  for _,row in ipairs(listRows) do row:Hide(); row:SetParent(nil) end
+  wipe(listRows)
+  local selectedID=tonumber(DB.selectedItemID)
+  UpdatePriceItemName()
+  listContent:SetHeight(math.max(137,#DB.items*20))
+  for i,item in ipairs(DB.items) do
+    local row=CreateFrame("Button",nil,listContent)
+    row:SetSize(500,19); row:SetPoint("TOPLEFT",listContent,"TOPLEFT",0,-((i-1)*20))
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+    local label=row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+    label:SetPoint("LEFT",row,"LEFT",5,0); label:SetJustifyH("LEFT"); label:SetWidth(505)
+    local g,si,c=SplitMoney(PriceCap(item))
+    local mark=(selectedID==tonumber(item.itemID)) and "|cff33ff66[当前目标]|r " or "|cff999999[选择]|r "
+    label:SetText(mark..tostring(item.name or ("物品ID "..item.itemID)).."  |cffffd45c最高 "..g.."金 "..si.."银 "..c.."铜|r")
+    row:SetScript("OnClick",function()
+      if tonumber(DB.selectedItemID)==tonumber(item.itemID) then
+        DB.selectedItemID=nil
+      else
+        DB.selectedItemID=tonumber(item.itemID)
+        -- 选择清单项目时，同步更新拍卖行搜索框和插件顶部名称/价格。
+        currentSearchItemID=tonumber(item.itemID)
+        currentSearchItemName=item.name or ItemName(item.itemID)
+        local searchValue=currentSearchItemName
+        SetSearchText(searchValue)
+        lastSearchText=searchValue
+        SetPriceBoxes(item.gold,item.silver,item.copper)
+      end
+      UpdatePriceItemName()
+      if state~="IDLE" then Reset("狙击目标已切换，当前流程已安全重置。") end
+      RefreshList()
+    end)
+    table.insert(listRows,row)
+  end
+  listHint:SetText("清单共 "..#DB.items.." 项；点击项目可单选/取消目标。搜索框物品可无货添加。")
+  if searchPreviewText then
+    local id=tonumber(currentSearchItemID)
+    local item=id and FindListItem(id)
+    if id then
+      searchPreviewText:SetText("|cffaaaaaa当前搜索："..tostring(currentSearchItemName or (item and item.name) or ItemName(id)).."  |r"..(item and "|cff33ff66清单已收录|r" or "|cffffd45c尚未收录，价格为 0|r"))
+    else
+      searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别（请 Shift+左键放入物品链接）|r")
+    end
+  end
+end
+local setMaximumPrice=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+setMaximumPrice:SetSize(112,30)
+setMaximumPrice:SetPoint("TOPLEFT",panel,"TOPLEFT",420,-69)
+setMaximumPrice:SetText("设置最高价格")
+setMaximumPrice:SetScript("OnClick",function()
+  local searchText=SearchText()
+  local id=ResolveItemID(searchText)
+  if not id and searchText and searchText:match("%S") then id=tonumber(currentSearchItemID) end
+  if not id or id<=0 then Say("无法识别搜索框物品 ID。请先 Shift+左键物品，让插件识别物品。"); return end
+  local g=tonumber(_G.AHLS_GoldBox:GetText()) or 0
+  local si=tonumber(_G.AHLS_SilverBox:GetText()) or 0
+  local copper=tonumber(_G.AHLS_CopperBox:GetText()) or 0
+  local item=FindListItem(id)
+  if item then
+    item.gold,item.silver,item.copper=g,si,copper
+    item.name=NameFromSearchText(searchText,id) or item.name or ItemName(id)
+    DB.selectedItemID=id
+    SaveDB()
+    if state~="IDLE" then Reset("最高价格已修改，当前狙击流程已重置。") end
+    RefreshList()
+    Say("已设置 "..item.name.." 的最高单价："..Money(PriceCap(item)).."。")
+  else
+    item={itemID=id,name=NameFromSearchText(searchText,id) or ItemName(id),gold=g,silver=si,copper=copper}
+    table.insert(DB.items,item)
+    DB.selectedItemID=id
+    SaveDB()
+    if state~="IDLE" then Reset("狙击清单已更新，当前流程已重置。") end
+    RefreshList()
+    Say("已添加 "..item.name.."，最高单价："..Money(PriceCap(item)).."。")
+  end
+end)
+local deleteItem=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+deleteItem:SetSize(82,27); deleteItem:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-318)
+deleteItem:SetText("删除选中")
+deleteItem:SetScript("OnClick",function()
+  local _,index=SelectedItem()
+  if not index then Say("请先选中要删除的清单项目。"); return end
+  local name=DB.items[index].name or tostring(DB.items[index].itemID)
+  table.remove(DB.items,index); DB.selectedItemID=nil
+  SaveDB()
+  UpdatePriceItemName()
+  if state~="IDLE" then Reset("清单项目已删除，当前流程已重置。") end
+  RefreshList(); Say("已从狙击清单删除："..name)
+end)
+local saveItem=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+saveItem:SetSize(112,27); saveItem:SetPoint("LEFT",deleteItem,"RIGHT",8,0)
+saveItem:SetText("保存选中价格")
+saveItem:SetScript("OnClick",function()
+  local item=SelectedItem()
+  if not item then Say("请先选中要修改价格的清单项目。"); return end
+  item.gold=tonumber(_G.AHLS_GoldBox:GetText()) or 0
+  item.silver=tonumber(_G.AHLS_SilverBox:GetText()) or 0
+  item.copper=tonumber(_G.AHLS_CopperBox:GetText()) or 0
+  SaveDB()
+  RefreshList(); Say("已更新 "..tostring(item.name).." 的最高单价："..Money(PriceCap(item)))
+end)
 local bottomDivider=panel:CreateTexture(nil,"ARTWORK")
 bottomDivider:SetColorTexture(0.45,0.35,0.18,0.45)
-bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-112)
-bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-112)
+bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-352)
+bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-352)
 bottomDivider:SetHeight(1)
 
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,39)
-hint:SetText("空格：第一次搜索，结果返回后第二次按限价购买。")
+hint:SetText("空格：第一次搜索当前目标，结果返回后第二次按该物品限价购买。")
 hint:SetTextColor(0.88,0.86,0.80)
 
 diagText=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
@@ -255,6 +637,43 @@ test:SetScript("OnClick",function()
   end
   Say("诊断：AH打开="..tostring(ahIsOpen).."；空格绑定状态="..tostring(bindingActive).."；键盘焦点="..focusName.."；"..lastHotkey)
 end)
+
+-- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
+-- 拍卖行每次打开时都会调用；按钮保留为手动诊断入口。
+local function LoadDB(showMessage)
+  local saved=AHLightningSniperDB
+  if type(saved)~="table" then
+    Say("获取失败：全局 SavedVariables AHLightningSniperDB 不是有效数据表（当前类型："..type(saved).."）。")
+    return false
+  end
+  DB=saved
+  if type(DB.items)~="table" then DB.items={} end
+  DB.selectedItemID=tonumber(DB.selectedItemID)
+  local selected=SelectedItem()
+  if selected then
+    currentSearchItemID=tonumber(selected.itemID)
+    currentSearchItemName=selected.name or ItemName(selected.itemID)
+    SetPriceBoxes(selected.gold,selected.silver,selected.copper)
+  else
+    currentSearchItemID=nil
+    currentSearchItemName=nil
+    SetPriceBoxes(0,0,0)
+  end
+  if state~="IDLE" then Reset("已重新获取清单，当前狙击流程已重置。") end
+  RefreshList()
+  if showMessage then
+    Say("已从 SavedVariables 重新获取清单："..#DB.items.." 项；当前选中："..(selected and tostring(selected.name or selected.itemID) or "无").."。")
+  end
+  return true
+end
+
+local loadList=CreateFrame("Button","AHLightningSniperLoadListButton",panel,"UIPanelButtonTemplate")
+loadList:SetSize(100,28)
+loadList:SetPoint("RIGHT",test,"LEFT",-8,0)
+loadList:SetText("获取清单")
+loadList:SetScript("OnClick",function()
+  LoadDB(true)
+end)
 local function Anchor()
   -- 面板始终属于 UIParent，是独立窗口；初次打开时停靠在拍卖行右侧，之后可自由拖动。
   if panel.userMoved then return end
@@ -269,12 +688,12 @@ local function Anchor()
 end
 panel:SetScript("OnDragStop",function(self) self:StopMovingOrSizing(); self.userMoved=true end)
 local function Refresh()
-  if ahIsOpen then Anchor(); panel:Show() else panel:Hide(); Bind(false) end
+  if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
 local ev={"AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 ADDON:SetScript("OnEvent",function(_,event,...)
-  if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; Refresh(); Say("已就绪。设置最高单价后，空格第一次搜索，第二次尝试购买。")
+  if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("已自动读取狙击清单（"..#DB.items.." 项）。设置最高单价后，空格第一次搜索，结果返回后第二次尝试购买。")
   elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; panel:Hide(); Bind(false); Reset()
   elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
     if state=="WAIT_RESULTS" then
@@ -282,9 +701,15 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     end
   elseif event=="COMMODITY_SEARCH_RESULTS_UPDATED" then
     local id=...
-    if id and (state=="WAIT_RESULTS" or state=="IDLE" or state=="READY") then
+    if id then currentSearchItemID=tonumber(id) end
+    if id and state=="WAIT_RESULTS" then
       activeItemID=id
-      if state=="WAIT_RESULTS" then state="READY"; stateStarted=GetTime(); Say("商品搜索结果已返回："..ItemName(id).."。再按一次空格尝试购买。") end
+      local selected=SelectedItem()
+      if selected and tonumber(selected.itemID)==tonumber(id) then
+        state="READY"; stateStarted=GetTime(); Say("商品搜索结果已返回："..ItemName(id).."。再按一次空格尝试购买。")
+      else
+        Reset("返回的搜索结果不是当前选中的狙击目标，本次不购买。")
+      end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
     if state~="BUYING" or not candidate then return end
@@ -326,7 +751,12 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if state~="IDLE" then Reset("拍卖行返回错误，本次结束。") end
   end
 end)
-ADDON:SetScript("OnUpdate",function()
+ADDON:SetScript("OnUpdate",function(_,elapsed)
+  searchPollElapsed=searchPollElapsed+(elapsed or 0)
+  if searchPollElapsed>=0.20 then
+    searchPollElapsed=0
+    if ahIsOpen then SyncSearchItem() end
+  end
   local f=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
   local typing=f and f.IsObjectType and f:IsObjectType("EditBox")
   Bind(ahIsOpen and not typing)
@@ -338,13 +768,28 @@ end)
 SLASH_AHLS1="/ahsniper"
 SlashCmdList.AHLS=function(msg)
   local cmd=(msg or ""):lower():match("^%s*(.-)%s*$")
-  if cmd=="status" or cmd=="" then Say("最高单价："..Money(Cap()).."；状态："..state); return end
+  if cmd=="status" or cmd=="" then
+    local selected=SelectedItem()
+    Say("清单项目："..#DB.items.."；当前目标："..(selected and selected.name or "无").."；最高单价："..Money(selected and PriceCap(selected) or 0).."；状态："..state); return
+  end
+  if cmd=="db" then
+    local probe=tostring(DB.__save_probe or "未设置")
+    Say("数据库诊断：DB表="..type(DB).."；全局保存变量="..type(AHLightningSniperDB).."；同一张表="..tostring(AHLightningSniperDB==DB).."；清单类型="..type(DB.items).."；项目数="..tostring(DB.items and #DB.items or 0).."；保存测试标记="..probe)
+    return
+  end
+  if cmd=="dbtest" then
+    DB.__save_probe="AHLS-"..date("%Y%m%d-%H%M%S")
+    SaveDB()
+    Say("已写入 SavedVariables 测试标记："..DB.__save_probe.."；当前清单 "..#DB.items.." 项。现在请 /reload，重载后执行 /ahsniper db 检查标记和项目数。")
+    return
+  end
   if cmd=="reset" then Reset("已重置。"); return end
+  if cmd=="ui" then SearchUIDiagnostics(); return end
   if cmd=="debug" then
     local api=C_AuctionHouse
     local hasAPI=api and type(api.GetNumCommoditySearchResults)=="function" and type(api.GetCommoditySearchResultInfo)=="function" and type(api.StartCommoditiesPurchase)=="function" and type(api.ConfirmCommoditiesPurchase)=="function"
     Say("AH打开="..tostring(ahIsOpen).."；空格绑定状态="..tostring(bindingActive).."；Commodity API="..tostring(not not hasAPI).."；"..lastHotkey)
     return
   end
-  Say("命令：/ahsniper status、/ahsniper reset、/ahsniper debug")
+  Say("命令：/ahsniper status、/ahsniper db、/ahsniper dbtest、/ahsniper reset、/ahsniper debug、/ahsniper ui")
 end
