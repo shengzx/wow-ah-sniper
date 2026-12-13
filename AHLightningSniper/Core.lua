@@ -2,6 +2,8 @@ local ADDON = CreateFrame("Frame")
 local PREFIX = "|cff33ccff[AH闪电狙击]|r "
 AHLightningSniperDB = AHLightningSniperDB or {}
 local DB = AHLightningSniperDB
+-- 恢复用户保存的整体音效音量（0-100）；未设置时不改动游戏原音量。
+if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local autoSniping, autoInterval, autoNextScanAt = false, 1.0, 0
 local autoButton, intervalButton
@@ -327,7 +329,7 @@ local function Bind(on)
 end
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
-panel:SetSize(560,410)
+panel:SetSize(560,450)
 panel:SetFrameStrata("DIALOG")
 panel:SetClampedToScreen(true)
 panel:EnableMouse(true)
@@ -468,18 +470,14 @@ MoneyBox("AHLS_CopperBox","铜币",330,DB.copper or 0)
 -- 狙击清单：从拍卖行原生商品搜索结果取得 itemID，保存后狙击阶段只使用 ID，不做名称解析或网络查询。
 local listTitle=panel:CreateFontString(nil,"OVERLAY","GameFontNormal")
 listTitle:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-122)
-listTitle:SetText("狙击清单（单选目标）")
+listTitle:SetText("狙击清单")
 listTitle:SetTextColor(1,0.84,0.42)
-local listHint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-listHint:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-142)
-listHint:SetText("Shift+左键把物品放入拍卖行搜索框，即可同步识别；无拍卖行货物也能加入清单。")
-listHint:SetTextColor(0.78,0.76,0.70)
 searchPreviewText=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-searchPreviewText:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-153)
+searchPreviewText:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-139)
 searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别|r")
 searchPreviewText:SetTextColor(0.78,0.76,0.70)
 local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
-listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-169)
+listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
 listArea:SetSize(524,137)
 local listContent=CreateFrame("Frame",nil,listArea)
 listContent:SetSize(500,137)
@@ -525,7 +523,6 @@ RefreshList=function()
     end)
     table.insert(listRows,row)
   end
-  listHint:SetText("清单共 "..#DB.items.." 项；点击项目可单选/取消目标。搜索框物品可无货添加。")
   if searchPreviewText then
     local id=tonumber(currentSearchItemID)
     local item=id and FindListItem(id)
@@ -629,15 +626,43 @@ intervalButton:SetScript("OnClick",function()
   Say("自动搜索间隔已设为 "..string.format("%.1f",autoInterval).." 秒。注意：实际搜索仍受服务器响应和拍卖行接口节流限制。")
 end)
 UpdateAutoControls()
+-- 整体音效音量：调节游戏 Sound_SFXVolume，会影响游戏内其他音效；设置按角色保存。
+local soundLabel=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+soundLabel:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-355)
+soundLabel:SetText("音效音量")
+soundLabel:SetTextColor(1,0.84,0.42)
+local soundSlider=CreateFrame("Slider","AHLS_SoundVolumeSlider",panel,"OptionsSliderTemplate")
+soundSlider:SetPoint("LEFT",soundLabel,"RIGHT",12,0)
+soundSlider:SetWidth(170)
+soundSlider:SetHeight(16)
+soundSlider:SetMinMaxValues(0,100)
+soundSlider:SetValueStep(1)
+if soundSlider.SetObeyStepOnDrag then soundSlider:SetObeyStepOnDrag(true) end
+local initialSoundVolume=tonumber(DB.soundVolume)
+if not initialSoundVolume and type(GetCVar)=="function" then initialSoundVolume=(tonumber(GetCVar("Sound_SFXVolume")) or 1)*100 end
+initialSoundVolume=math.max(0,math.min(100,initialSoundVolume or 100))
+soundSlider:SetValue(initialSoundVolume)
+local soundValue=soundSlider:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+soundValue:SetPoint("LEFT",soundSlider,"RIGHT",10,0)
+soundValue:SetWidth(42)
+soundValue:SetJustifyH("LEFT")
+soundValue:SetText(string.format("%d%%",math.floor(initialSoundVolume+0.5)))
+soundSlider:SetScript("OnValueChanged",function(_,value)
+  value=math.max(0,math.min(100,tonumber(value) or 100))
+  if type(SetCVar)=="function" then SetCVar("Sound_SFXVolume",tostring(value/100)) end
+  DB.soundVolume=math.floor(value+0.5)
+  soundValue:SetText(string.format("%d%%",DB.soundVolume))
+  SaveDB()
+end)
 local bottomDivider=panel:CreateTexture(nil,"ARTWORK")
 bottomDivider:SetColorTexture(0.45,0.35,0.18,0.45)
-bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-352)
-bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-352)
+bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-386)
+bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-386)
 bottomDivider:SetHeight(1)
 
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,39)
-hint:SetText("自动狙击：循环搜索，发现低价报警并暂停；按空格确认购买。手动模式仍可用空格搜索/购买。")
+hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,12)
+hint:SetText("自动狙击：发现低价后报警并暂停；按空格确认购买。")
 hint:SetTextColor(0.88,0.86,0.80)
 
 -- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
