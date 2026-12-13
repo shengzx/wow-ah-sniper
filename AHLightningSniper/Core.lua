@@ -36,22 +36,38 @@ local function Usable(b)
   if b.IsEnabled and not b:IsEnabled() then return false end
   return true
 end
-local function SearchButton()
-  -- 不用 ipairs：旧版候选数组中出现 nil 会令遍历提前结束。
+local function SearchText()
   local ah,browse=_G.AuctionHouseFrame,_G.AuctionFrame
-  local c={
-    _G.AuctionFrameBrowseSearchButton,_G.BrowseSearchButton,_G.AuctionHouseFrameBrowseSearchButton,
-    ah and ah.SearchButton,ah and ah.BrowseSearchButton,
-    ah and ah.BuyFrame and ah.BuyFrame.SearchButton,
-    ah and ah.BuyFrame and ah.BuyFrame.SearchBar and ah.BuyFrame.SearchBar.SearchButton,
-    ah and ah.BrowseFrame and ah.BrowseFrame.SearchButton,
-    ah and ah.BrowseFrame and ah.BrowseFrame.SearchBar and ah.BrowseFrame.SearchBar.SearchButton,
-    browse and browse.SearchButton
+  local candidates={
+    ah and ah.SearchBar and ah.SearchBar.SearchBox,
+    ah and ah.SearchBar and ah.SearchBar.SearchBox and ah.SearchBar.SearchBox.EditBox,
+    ah and ah.BrowseFrame and ah.BrowseFrame.SearchBar and ah.BrowseFrame.SearchBar.SearchBox,
+    ah and ah.BrowseFrame and ah.BrowseFrame.SearchBox,
+    browse and browse.SearchBox,
+    _G.AuctionFrameBrowse and _G.AuctionFrameBrowse.SearchBox,
+    _G.AuctionFrameBrowseSearchBox,
+    _G.BrowseName
   }
-  for i=1,10 do if Usable(c[i]) then return c[i] end end
-  for name,obj in pairs(_G) do
-    if type(name)=="string" and name:find("SearchButton") and (name:find("Auction") or name:find("Browse")) and Usable(obj) then return obj end
+  for i=1,#candidates do
+    local box=candidates[i]
+    if box and type(box.GetText)=="function" then
+      local ok,value=pcall(box.GetText,box)
+      if ok and type(value)=="string" and value:match("%S") then return value end
+    end
   end
+end
+local function ResolveItemID(searchText)
+  if not searchText then return nil end
+  local id
+  if type(GetItemInfoInstant)=="function" then
+    local ok,a=pcall(GetItemInfoInstant,searchText)
+    if ok then id=tonumber(a) end
+  end
+  if not id and C_Item and type(C_Item.GetItemInfoInstant)=="function" then
+    local ok,a=pcall(C_Item.GetItemInfoInstant,searchText)
+    if ok then id=tonumber(a) end
+  end
+  return id
 end
 local function Cheapest(id)
   if not C_AuctionHouse or not C_AuctionHouse.GetNumCommoditySearchResults or not C_AuctionHouse.GetCommoditySearchResultInfo then return nil,"当前客户端缺少商品拍卖行查询接口。" end
@@ -68,13 +84,25 @@ local function Cheapest(id)
   return best
 end
 local function StartSearch()
-  local b=SearchButton()
-  if not b then Say("没有识别到可用的拍卖行搜索按钮。请切换到浏览/搜索页，再执行 /ahsniper debug。"); return end
+  local api=C_AuctionHouse
+  if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
+    Say("当前客户端没有可用的原生拍卖行搜索 API。"); return
+  end
+  local searchText=SearchText()
+  if not searchText then
+    Say("没有读取到拍卖行搜索框内容。请先在拍卖行搜索框输入物品名称，再按空格。"); return
+  end
+  local itemID=ResolveItemID(searchText)
+  if not itemID or itemID<=0 then
+    Say("无法把搜索文字识别为已知物品："..searchText.."。请使用物品完整名称，并确认客户端已缓存该物品。"); return
+  end
+  local okKey,itemKey=pcall(api.MakeItemKey,itemID)
+  if not okKey or not itemKey then Reset("创建物品搜索键失败："..tostring(itemKey)); return end
   state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
   stateStarted=GetTime()
-  local ok,err=pcall(b.Click,b)
-  if not ok then Reset("触发搜索失败："..tostring(err)); return end
-  Say("已触发搜索。结果返回后，再按一次空格尝试购买。")
+  local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
+  if not ok then Reset("调用原生搜索 API 失败："..tostring(err)); return end
+  Say("已调用原生搜索 API："..ItemName(itemID).."（ID "..itemID.."）。等待服务器返回结果。")
 end
 local function Buy()
   if not activeItemID then Say("还没有取得商品搜索结果，请先搜索并等待结果返回。"); return end
@@ -169,16 +197,20 @@ panel:SetScript("OnDragStop",function(self) self:StopMovingOrSizing(); self.user
 local function Refresh()
   if ahIsOpen then Anchor(); panel:Show() else panel:Hide(); Bind(false) end
 end
-local ev={"AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
+local ev={"AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 ADDON:SetScript("OnEvent",function(_,event,...)
   if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; Refresh(); Say("已就绪。设置最高单价后，空格第一次搜索，第二次尝试购买。")
   elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; panel:Hide(); Bind(false); Reset()
+  elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
+    if state=="WAIT_RESULTS" then
+      Reset("搜索结果属于单件物品，不属于当前版本支持的 Commodity 商品；本次只支持草药、矿石、布料等可堆叠商品。")
+    end
   elseif event=="COMMODITY_SEARCH_RESULTS_UPDATED" then
     local id=...
     if id and (state=="WAIT_RESULTS" or state=="IDLE" or state=="READY") then
       activeItemID=id
-      if state=="WAIT_RESULTS" then state="READY"; stateStarted=GetTime(); Say("搜索结果已返回："..ItemName(id).."。再按一次空格尝试购买。") end
+      if state=="WAIT_RESULTS" then state="READY"; stateStarted=GetTime(); Say("商品搜索结果已返回："..ItemName(id).."。再按一次空格尝试购买。") end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
     if state~="BUYING" or not candidate then return end
