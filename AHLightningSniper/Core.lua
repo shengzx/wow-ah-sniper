@@ -143,9 +143,11 @@ local function SetSearchText(value)
 end
 local function ResolveItemID(searchText)
   if not searchText then return nil end
-  -- Shift+左键通常会把完整物品链接写入拍卖行搜索框，直接从链接提取稳定的 itemID。
-  local id=tonumber(tostring(searchText):match("|Hitem:(%d+)"))
+  searchText=tostring(searchText)
+  -- 完整物品链接是最可靠的来源。
+  local id=tonumber(searchText:match("|Hitem:(%d+)"))
   if id then return id end
+  -- 不同客户端对 GetItemInfoInstant(name) 的支持不一致，依次尝试名称查询。
   if type(GetItemInfoInstant)=="function" then
     local ok,a=pcall(GetItemInfoInstant,searchText)
     if ok and tonumber(a) then return tonumber(a) end
@@ -153,6 +155,42 @@ local function ResolveItemID(searchText)
   if C_Item and type(C_Item.GetItemInfoInstant)=="function" then
     local ok,a=pcall(C_Item.GetItemInfoInstant,searchText)
     if ok and tonumber(a) then return tonumber(a) end
+  end
+  -- Forever 搜索框可能只接收物品名称。此时从玩家背包反查同名物品的真实 ID。
+  local bags=C_Container
+  local getSlots=bags and bags.GetContainerNumSlots
+  local getID=bags and bags.GetContainerItemID
+  local getLink=bags and bags.GetContainerItemLink
+  if type(getSlots)~="function" then getSlots=GetContainerNumSlots end
+  if type(getID)~="function" then getID=GetContainerItemID end
+  if type(getLink)~="function" then getLink=GetContainerItemLink end
+  if type(getSlots)=="function" and type(getID)=="function" then
+    for bag=0,NUM_BAG_SLOTS or 4 do
+      local okSlots,count=pcall(getSlots,bag)
+      if okSlots and tonumber(count) then
+        for slot=1,count do
+          local okID,bagID=pcall(getID,bag,slot)
+          bagID=okID and tonumber(bagID) or nil
+          if bagID then
+            local bagName
+            if type(getLink)=="function" then
+              local okLink,link=pcall(getLink,bag,slot)
+              if okLink and link then bagName=link:match("|h%[(.-)%]|h") end
+            end
+            if not bagName then bagName=ItemName(bagID) end
+            if bagName and bagName==searchText then return bagID end
+          end
+        end
+      end
+    end
+  end
+  -- 最后尝试由缓存物品信息解析名称。
+  if type(GetItemInfo)=="function" then
+    local ok,name,link=pcall(GetItemInfo,searchText)
+    if ok then
+      local found=tonumber(link and link:match("|Hitem:(%d+)"))
+      if found then return found end
+    end
   end
   return nil
 end
