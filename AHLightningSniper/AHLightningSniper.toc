@@ -2,7 +2,7 @@
 ## Title: AH闪电狙击
 ## Notes: 拍卖行空格双阶段搜索与限价购买
 ## Author: OpenAI
-## Version: 0.3.2
+## Version: 0.3.3
 ## SavedVariables: AHLightningSniperDB
 
 Core.lua
