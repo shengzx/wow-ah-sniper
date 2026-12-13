@@ -52,6 +52,25 @@ local function ItemName(id)
   if GetItemInfo then local n=GetItemInfo(id); if n then return n end end
   return "物品ID "..tostring(id)
 end
+-- 从客户端物品缓存读取真实物品图标；缓存尚未就绪时使用问号图标兜底。
+local function ItemIcon(id)
+  id=tonumber(id)
+  if not id then return "Interface\\Icons\\INV_Misc_QuestionMark" end
+  local icon
+  if C_Item and type(C_Item.GetItemIconByID)=="function" then
+    local ok,value=pcall(C_Item.GetItemIconByID,id)
+    if ok then icon=value end
+  end
+  if not icon and type(GetItemIcon)=="function" then
+    local ok,value=pcall(GetItemIcon,id)
+    if ok then icon=value end
+  end
+  if not icon and type(GetItemInfo)=="function" then
+    local ok,_,_,_,_,_,_,_,_,value=pcall(GetItemInfo,id)
+    if ok then icon=value end
+  end
+  return icon or "Interface\\Icons\\INV_Misc_QuestionMark"
+end
 local function Reset(msg)
   state,activeItemID,candidate,quote="IDLE",nil,nil,nil; stateStarted=0
   if msg then Say(msg) end
@@ -363,8 +382,12 @@ priceItemBorder:SetPoint("TOPLEFT",priceItemBox,"TOPLEFT",0,0)
 priceItemBorder:SetPoint("BOTTOMRIGHT",priceItemBox,"BOTTOMRIGHT",0,0)
 priceItemBorder:SetTexture("Interface\\\\Tooltips\\\\UI-Tooltip-Border")
 priceItemBorder:SetVertexColor(0.78,0.58,0.20,0.9)
+local priceItemIcon=priceItemBox:CreateTexture(nil,"ARTWORK")
+priceItemIcon:SetSize(22,22)
+priceItemIcon:SetPoint("LEFT",priceItemBox,"LEFT",5,0)
+priceItemIcon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
 local priceItemName=priceItemBox:CreateFontString(nil,"OVERLAY","GameFontHighlightLarge")
-priceItemName:SetPoint("LEFT",priceItemBox,"LEFT",4,0)
+priceItemName:SetPoint("LEFT",priceItemBox,"LEFT",31,0)
 priceItemName:SetPoint("RIGHT",priceItemBox,"RIGHT",-4,0)
 priceItemName:SetJustifyH("CENTER")
 priceItemName:SetWordWrap(false)
@@ -375,12 +398,15 @@ local function UpdatePriceItemName()
   local item=id and FindListItem(id) or nil
   if id then
     local name=currentSearchItemName or (item and item.name) or ItemName(id)
+    priceItemIcon:SetTexture(ItemIcon(id))
     priceItemName:SetText("|cffffd45c"..tostring(name).."|r")
   else
     item=SelectedItem()
     if item then
+      priceItemIcon:SetTexture(ItemIcon(item.itemID))
       priceItemName:SetText("|cffffd45c"..tostring(item.name or ItemName(item.itemID)).."|r")
     else
+      priceItemIcon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
       priceItemName:SetText("|cffd8c28a待添加物品|r")
     end
   end
@@ -468,8 +494,12 @@ RefreshList=function()
     local row=CreateFrame("Button",nil,listContent)
     row:SetSize(500,19); row:SetPoint("TOPLEFT",listContent,"TOPLEFT",0,-((i-1)*20))
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+    local icon=row:CreateTexture(nil,"ARTWORK")
+    icon:SetSize(16,16)
+    icon:SetPoint("LEFT",row,"LEFT",5,0)
+    icon:SetTexture(ItemIcon(item.itemID))
     local label=row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-    label:SetPoint("LEFT",row,"LEFT",5,0); label:SetJustifyH("LEFT"); label:SetWidth(505)
+    label:SetPoint("LEFT",row,"LEFT",26,0); label:SetJustifyH("LEFT"); label:SetWidth(474)
     local g,si,c=SplitMoney(PriceCap(item))
     local mark=(selectedID==tonumber(item.itemID)) and "|cff33ff66[当前目标]|r " or "|cff999999[选择]|r "
     label:SetText(mark..tostring(item.name or ("物品ID "..item.itemID)).."  |cffffd45c最高 "..g.."金 "..si.."银 "..c.."铜|r")
