@@ -218,18 +218,32 @@ local function Save()
   Say("最高单价已保存："..Money(Cap()))
 end
 
-local priceItemName=panel:CreateFontString(nil,"OVERLAY","GameFontNormal")
-priceItemName:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-59)
-priceItemName:SetText("|cffd8c28a价格编辑对象：未选择（新物品默认价）|r")
-priceItemName:SetWidth(120)
-priceItemName:SetJustifyH("LEFT")
+-- 物品名称使用独立的深色边框框体，和金币/银币/铜币输入框严格同排。
+local priceItemBox=CreateFrame("Frame",nil,panel)
+priceItemBox:SetSize(120,30)
+priceItemBox:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-69)
+local priceItemBG=priceItemBox:CreateTexture(nil,"BACKGROUND")
+priceItemBG:SetAllPoints(priceItemBox)
+priceItemBG:SetTexture("Interface\\\\Tooltips\\\\UI-Tooltip-Background")
+priceItemBG:SetVertexColor(0.10,0.075,0.025,1)
+local priceItemBorder=priceItemBox:CreateTexture(nil,"BORDER")
+priceItemBorder:SetPoint("TOPLEFT",priceItemBox,"TOPLEFT",0,0)
+priceItemBorder:SetPoint("BOTTOMRIGHT",priceItemBox,"BOTTOMRIGHT",0,0)
+priceItemBorder:SetTexture("Interface\\\\Tooltips\\\\UI-Tooltip-Border")
+priceItemBorder:SetVertexColor(0.78,0.58,0.20,0.9)
+local priceItemName=priceItemBox:CreateFontString(nil,"OVERLAY","GameFontHighlightLarge")
+priceItemName:SetPoint("LEFT",priceItemBox,"LEFT",4,0)
+priceItemName:SetPoint("RIGHT",priceItemBox,"RIGHT",-4,0)
+priceItemName:SetJustifyH("CENTER")
+priceItemName:SetWordWrap(false)
+priceItemName:SetText("|cffd8c28a默认价格|r")
 
 local function UpdatePriceItemName()
   local item=SelectedItem()
   if item then
-    priceItemName:SetText("|cffffd45c"..tostring(item.name or ItemName(item.itemID)).."|r |cffd8c28a最高单价|r")
+    priceItemName:SetText("|cffffd45c"..tostring(item.name or ItemName(item.itemID)).."|r")
   else
-    priceItemName:SetText("|cffd8c28a价格编辑对象：未选择（新物品默认价）|r")
+    priceItemName:SetText("|cffd8c28a默认价格|r")
     if SetPriceBoxes then SetPriceBoxes(DB.gold or 0,DB.silver or 0,DB.copper or 0) end
   end
 end
