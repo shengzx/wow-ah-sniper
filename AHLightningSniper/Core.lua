@@ -6,6 +6,10 @@ local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
 local currentSearchItemID = nil
+local currentSearchItemName = nil
+local lastSearchText = nil
+local searchPollElapsed = 0
+local searchPreviewText = nil
 local listRows = {}
 local SetPriceBoxes
 local stateStarted, ahIsOpen, bindingActive = 0, false, false
@@ -80,16 +84,23 @@ local function SearchText()
 end
 local function ResolveItemID(searchText)
   if not searchText then return nil end
-  local id
+  -- Shift+左键通常会把完整物品链接写入拍卖行搜索框，直接从链接提取稳定的 itemID。
+  local id=tonumber(tostring(searchText):match("|Hitem:(%d+)"))
+  if id then return id end
   if type(GetItemInfoInstant)=="function" then
     local ok,a=pcall(GetItemInfoInstant,searchText)
-    if ok then id=tonumber(a) end
+    if ok and tonumber(a) then return tonumber(a) end
   end
-  if not id and C_Item and type(C_Item.GetItemInfoInstant)=="function" then
+  if C_Item and type(C_Item.GetItemInfoInstant)=="function" then
     local ok,a=pcall(C_Item.GetItemInfoInstant,searchText)
-    if ok then id=tonumber(a) end
+    if ok and tonumber(a) then return tonumber(a) end
   end
-  return id
+  return nil
+end
+local function NameFromSearchText(searchText,id)
+  local name=searchText and tostring(searchText):match("|h%[(.-)%]|h")
+  if name and name~="" then return name end
+  return id and ItemName(id) or nil
 end
 local function Cheapest(id)
   if not C_AuctionHouse or not C_AuctionHouse.GetNumCommoditySearchResults or not C_AuctionHouse.GetCommoditySearchResultInfo then return nil,"当前客户端缺少商品拍卖行查询接口。" end
@@ -239,13 +250,36 @@ priceItemName:SetWordWrap(false)
 priceItemName:SetText("|cffd8c28a默认价格|r")
 
 local function UpdatePriceItemName()
-  local item=SelectedItem()
-  if item then
-    priceItemName:SetText("|cffffd45c"..tostring(item.name or ItemName(item.itemID)).."|r")
+  local id=tonumber(currentSearchItemID)
+  local item=id and FindListItem(id) or nil
+  if id then
+    local name=currentSearchItemName or (item and item.name) or ItemName(id)
+    priceItemName:SetText("|cffffd45c"..tostring(name).."|r")
   else
-    priceItemName:SetText("|cffd8c28a默认价格|r")
-    if SetPriceBoxes then SetPriceBoxes(DB.gold or 0,DB.silver or 0,DB.copper or 0) end
+    item=SelectedItem()
+    if item then
+      priceItemName:SetText("|cffffd45c"..tostring(item.name or ItemName(item.itemID)).."|r")
+    else
+      priceItemName:SetText("|cffd8c28a默认价格|r")
+    end
   end
+end
+local function SyncSearchItem()
+  local searchText=SearchText()
+  if searchText==lastSearchText then return end
+  lastSearchText=searchText
+  local id=ResolveItemID(searchText)
+  currentSearchItemID=id
+  currentSearchItemName=NameFromSearchText(searchText,id)
+  if id then
+    local item=FindListItem(id)
+    -- 搜索框切换到清单物品时同步其保存价格；未收录物品则显示 0，不沿用上一个物品的价格。
+    DB.selectedItemID=item and id or nil
+    if item then SetPriceBoxes(item.gold,item.silver,item.copper)
+    else SetPriceBoxes(0,0,0) end
+  end
+  UpdatePriceItemName()
+  if RefreshList then RefreshList() end
 end
 
 local function MoneyBox(name,label,x,value)
@@ -283,8 +317,12 @@ listTitle:SetText("狙击清单（单选目标）")
 listTitle:SetTextColor(1,0.84,0.42)
 local listHint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 listHint:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-142)
-listHint:SetText("先用拍卖行原生搜索物品，结果返回后点击“添加当前结果”；选中一项后空格只处理该物品。")
+listHint:SetText("Shift+左键把物品放入拍卖行搜索框，即可同步识别；无拍卖行货物也能加入清单。")
 listHint:SetTextColor(0.78,0.76,0.70)
+searchPreviewText=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+searchPreviewText:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-153)
+searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别|r")
+searchPreviewText:SetTextColor(0.78,0.76,0.70)
 local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-164)
 listArea:SetSize(524,142)
@@ -319,20 +357,36 @@ RefreshList=function()
     end)
     table.insert(listRows,row)
   end
-  listHint:SetText("清单共 "..#DB.items.." 项；滚动查看全部。点击项目可单选/取消目标。")
+  listHint:SetText("清单共 "..#DB.items.." 项；点击项目可单选/取消目标。搜索框物品可无货添加。")
+  if searchPreviewText then
+    local id=tonumber(currentSearchItemID)
+    local item=id and FindListItem(id)
+    if id then
+      searchPreviewText:SetText("|cffaaaaaa当前搜索："..tostring(currentSearchItemName or (item and item.name) or ItemName(id)).."  |r"..(item and "|cff33ff66清单已收录|r" or "|cffffd45c尚未收录，价格为 0|r"))
+    else
+      searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别（请 Shift+左键放入物品链接）|r")
+    end
+  end
 end
 local addCurrent=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 addCurrent:SetSize(150,27); addCurrent:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-318)
-addCurrent:SetText("添加当前搜索结果")
+addCurrent:SetText("添加搜索框物品")
 addCurrent:SetScript("OnClick",function()
-  local id=tonumber(currentSearchItemID)
-  if not id or id<=0 then Say("尚未取得拍卖行商品搜索结果。请先用拍卖行原生搜索一个可堆叠商品。"); return end
+  local searchText=SearchText()
+  local id=ResolveItemID(searchText) or tonumber(currentSearchItemID)
+  if not id or id<=0 then Say("无法识别搜索框物品 ID。请用 Shift+左键把物品链接放入拍卖行搜索框后再添加。"); return end
   local existing=FindListItem(id)
-  if existing then Say("该物品已在清单中，可选中它并修改最高价格。"); return end
+  if existing then
+    DB.selectedItemID=id
+    SetPriceBoxes(existing.gold,existing.silver,existing.copper)
+    UpdatePriceItemName(); RefreshList()
+    Say("该物品已在清单中，已载入保存的最高单价；可直接修改并点击“保存选中价格”。")
+    return
+  end
   local g=tonumber(_G.AHLS_GoldBox:GetText()) or 0
   local si=tonumber(_G.AHLS_SilverBox:GetText()) or 0
   local c=tonumber(_G.AHLS_CopperBox:GetText()) or 0
-  local item={itemID=id,name=ItemName(id),gold=g,silver=si,copper=c}
+  local item={itemID=id,name=NameFromSearchText(searchText,id) or ItemName(id),gold=g,silver=si,copper=c}
   table.insert(DB.items,item); DB.selectedItemID=id
   SetPriceBoxes(item.gold,item.silver,item.copper)
   RefreshList(); Say("已添加："..item.name.."（ID "..id.."），最高单价 "..Money(PriceCap(item)).."。")
@@ -467,7 +521,12 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if state~="IDLE" then Reset("拍卖行返回错误，本次结束。") end
   end
 end)
-ADDON:SetScript("OnUpdate",function()
+ADDON:SetScript("OnUpdate",function(_,elapsed)
+  searchPollElapsed=searchPollElapsed+(elapsed or 0)
+  if searchPollElapsed>=0.20 then
+    searchPollElapsed=0
+    if ahIsOpen then SyncSearchItem() end
+  end
   local f=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
   local typing=f and f.IsObjectType and f:IsObjectType("EditBox")
   Bind(ahIsOpen and not typing)
