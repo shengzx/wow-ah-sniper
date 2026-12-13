@@ -408,7 +408,7 @@ priceItemName:SetPoint("LEFT",priceItemBox,"LEFT",4,0)
 priceItemName:SetPoint("RIGHT",priceItemBox,"RIGHT",-4,0)
 priceItemName:SetJustifyH("CENTER")
 priceItemName:SetWordWrap(false)
-priceItemName:SetText("|cffd8c28a默认价格|r")
+priceItemName:SetText("|cffd8c28a待添加物品|r")
 
 local function UpdatePriceItemName()
   local id=tonumber(currentSearchItemID)
