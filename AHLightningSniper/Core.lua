@@ -637,6 +637,35 @@ test:SetScript("OnClick",function()
   end
   Say("诊断：AH打开="..tostring(ahIsOpen).."；空格绑定状态="..tostring(bindingActive).."；键盘焦点="..focusName.."；"..lastHotkey)
 end)
+
+local loadList=CreateFrame("Button","AHLightningSniperLoadListButton",panel,"UIPanelButtonTemplate")
+loadList:SetSize(100,28)
+loadList:SetPoint("RIGHT",test,"LEFT",-8,0)
+loadList:SetText("获取清单")
+loadList:SetScript("OnClick",function()
+  local saved=AHLightningSniperDB
+  if type(saved)~="table" then
+    Say("获取失败：全局 SavedVariables AHLightningSniperDB 不是有效数据表（当前类型："..type(saved).."）。")
+    return
+  end
+  -- 重新从游戏已加载的全局 SavedVariables 绑定运行时 DB，避免继续使用旧表引用。
+  DB=saved
+  if type(DB.items)~="table" then DB.items={} end
+  DB.selectedItemID=tonumber(DB.selectedItemID)
+  local selected=SelectedItem()
+  if selected then
+    currentSearchItemID=tonumber(selected.itemID)
+    currentSearchItemName=selected.name or ItemName(selected.itemID)
+    SetPriceBoxes(selected.gold,selected.silver,selected.copper)
+  else
+    currentSearchItemID=nil
+    currentSearchItemName=nil
+    SetPriceBoxes(0,0,0)
+  end
+  if state~="IDLE" then Reset("已重新获取清单，当前狙击流程已重置。") end
+  RefreshList()
+  Say("已从全局 SavedVariables 重新获取清单："..#DB.items.." 项；当前选中："..(selected and tostring(selected.name or selected.itemID) or "无").."。")
+end)
 local function Anchor()
   -- 面板始终属于 UIParent，是独立窗口；初次打开时停靠在拍卖行右侧，之后可自由拖动。
   if panel.userMoved then return end
