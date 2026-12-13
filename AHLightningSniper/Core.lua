@@ -131,22 +131,36 @@ local function Cheapest(id)
   if not best then return nil,"没有可购买的有效挂单。" end
   return best
 end
+local function SearchAuctionItem(itemID,forSniping)
+  local api=C_AuctionHouse
+  if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
+    Say("当前客户端没有可用的原生拍卖行搜索 API。"); return false
+  end
+  itemID=tonumber(itemID)
+  if not itemID or itemID<=0 then Say("无法搜索：物品 ID 无效。"); return false end
+  local okKey,itemKey=pcall(api.MakeItemKey,itemID)
+  if not okKey or not itemKey then
+    if forSniping then Reset("创建物品搜索键失败："..tostring(itemKey))
+    else Say("创建物品搜索键失败："..tostring(itemKey)) end
+    return false
+  end
+  if forSniping then
+    state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
+    stateStarted=GetTime()
+  end
+  local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
+  if not ok then
+    if forSniping then Reset("调用原生搜索 API 失败："..tostring(err))
+    else Say("调用原生拍卖行搜索失败："..tostring(err)) end
+    return false
+  end
+  Say("已自动搜索拍卖行："..ItemName(itemID).."（ID "..itemID.."）。")
+  return true
+end
 local function StartSearch()
   local selected=SelectedItem()
   if not selected then Say("请先在狙击清单中选中一个目标；没有目标时空格不会搜索或购买。"); return end
-  local api=C_AuctionHouse
-  if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
-    Say("当前客户端没有可用的原生拍卖行搜索 API。"); return
-  end
-  local itemID=tonumber(selected.itemID)
-  if not itemID or itemID<=0 then Say("当前清单目标缺少有效物品 ID，请删除后重新添加。"); return end
-  local okKey,itemKey=pcall(api.MakeItemKey,itemID)
-  if not okKey or not itemKey then Reset("创建物品搜索键失败："..tostring(itemKey)); return end
-  state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
-  stateStarted=GetTime()
-  local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
-  if not ok then Reset("调用原生搜索 API 失败："..tostring(err)); return end
-  Say("已调用原生搜索 API："..ItemName(itemID).."（ID "..itemID.."）。等待服务器返回结果。")
+  SearchAuctionItem(selected.itemID,true)
 end
 local function Buy()
   local selected=SelectedItem()
@@ -292,6 +306,12 @@ local function SyncSearchItem()
     DB.selectedItemID=item and id or nil
     if item then SetPriceBoxes(item.gold,item.silver,item.copper)
     else SetPriceBoxes(0,0,0) end
+    -- 只有 Shift+左键产生的物品链接才自动触发拍卖行搜索，避免普通文字编辑时反复查询。
+    if searchText and tostring(searchText):match("|Hitem:%d+") then
+      local isSelected=item and tonumber(item.itemID)==tonumber(DB.selectedItemID)
+      if state~="IDLE" then Reset("搜索物品已切换，旧的狙击流程已重置。") end
+      SearchAuctionItem(id,isSelected)
+    end
   end
   UpdatePriceItemName()
   if RefreshList then RefreshList() end
