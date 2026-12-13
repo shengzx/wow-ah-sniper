@@ -87,6 +87,50 @@ local function SearchText()
     if ok and type(value)=="string" and value:match("%S") then return value end
   end
 end
+local function SearchUIDiagnostics()
+  Say("===== 拍卖行搜索框诊断开始 =====")
+  local ah,browse=_G.AuctionHouseFrame,_G.AuctionFrame
+  Say("AuctionHouseFrame="..tostring(ah).."；显示="..tostring(ah and ah.IsShown and ah:IsShown()))
+  Say("AuctionFrame="..tostring(browse).."；显示="..tostring(browse and browse.IsShown and browse:IsShown()))
+  local candidates={
+    {"AuctionHouseFrame.SearchBar.SearchBox.EditBox",ah and ah.SearchBar and ah.SearchBar.SearchBox and ah.SearchBar.SearchBox.EditBox},
+    {"AuctionHouseFrame.SearchBar.SearchBox",ah and ah.SearchBar and ah.SearchBar.SearchBox},
+    {"AuctionHouseFrame.BrowseFrame.SearchBar.SearchBox.EditBox",ah and ah.BrowseFrame and ah.BrowseFrame.SearchBar and ah.BrowseFrame.SearchBar.SearchBox and ah.BrowseFrame.SearchBar.SearchBox.EditBox},
+    {"AuctionHouseFrame.BrowseFrame.SearchBar.SearchBox",ah and ah.BrowseFrame and ah.BrowseFrame.SearchBar and ah.BrowseFrame.SearchBar.SearchBox},
+    {"AuctionHouseFrame.BrowseFrame.SearchBox",ah and ah.BrowseFrame and ah.BrowseFrame.SearchBox},
+    {"AuctionFrame.SearchBox",browse and browse.SearchBox},
+    {"AuctionFrameBrowse.SearchBox",_G.AuctionFrameBrowse and _G.AuctionFrameBrowse.SearchBox},
+    {"AuctionFrameBrowseSearchBox",_G.AuctionFrameBrowseSearchBox},
+    {"BrowseName",_G.BrowseName}
+  }
+  for _,entry in ipairs(candidates) do
+    local path,obj=entry[1],entry[2]
+    if obj then
+      local value="<无 GetText>"
+      if type(obj.GetText)=="function" then
+        local ok,v=pcall(obj.GetText,obj)
+        value=ok and tostring(v or "") or ("<读取失败:"..tostring(v)..">")
+      end
+      local name="<匿名>"
+      if type(obj.GetName)=="function" then local ok,v=pcall(obj.GetName,obj); if ok and v then name=v end end
+      Say(path.." => 存在；名称="..name.."；文本="..value)
+    else
+      Say(path.." => 不存在")
+    end
+  end
+  local focus=type(GetCurrentKeyBoardFocus)=="function" and GetCurrentKeyBoardFocus() or nil
+  if focus then
+    local name=type(focus.GetName)=="function" and focus:GetName() or "<匿名>"
+    local value=type(focus.GetText)=="function" and focus:GetText() or "<无文本>"
+    Say("当前键盘焦点="..tostring(name).."；文本="..tostring(value))
+  else
+    Say("当前键盘焦点=无")
+  end
+  local value=SearchText()
+  Say("插件当前实际读取到的搜索文本="..tostring(value))
+  Say("插件识别到的物品ID="..tostring(ResolveItemID(value)))
+  Say("===== 诊断结束：请复制以上聊天框内容 =====")
+end
 local function SetSearchText(value)
   local box=SearchEditBox()
   if not box then return false end
@@ -646,11 +690,12 @@ SlashCmdList.AHLS=function(msg)
     Say("清单项目："..#DB.items.."；当前目标："..(selected and selected.name or "无").."；最高单价："..Money(selected and PriceCap(selected) or 0).."；状态："..state); return
   end
   if cmd=="reset" then Reset("已重置。"); return end
+  if cmd=="ui" then SearchUIDiagnostics(); return end
   if cmd=="debug" then
     local api=C_AuctionHouse
     local hasAPI=api and type(api.GetNumCommoditySearchResults)=="function" and type(api.GetCommoditySearchResultInfo)=="function" and type(api.StartCommoditiesPurchase)=="function" and type(api.ConfirmCommoditiesPurchase)=="function"
     Say("AH打开="..tostring(ahIsOpen).."；空格绑定状态="..tostring(bindingActive).."；Commodity API="..tostring(not not hasAPI).."；"..lastHotkey)
     return
   end
-  Say("命令：/ahsniper status、/ahsniper reset、/ahsniper debug")
+  Say("命令：/ahsniper status、/ahsniper reset、/ahsniper debug、/ahsniper ui")
 end
