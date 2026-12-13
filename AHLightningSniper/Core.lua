@@ -230,6 +230,7 @@ local function UpdatePriceItemName()
     priceItemName:SetText("|cffffd45c"..tostring(item.name or ItemName(item.itemID)).."|r |cffd8c28a最高单价|r")
   else
     priceItemName:SetText("|cffd8c28a价格编辑对象：未选择（新物品默认价）|r")
+    if SetPriceBoxes then SetPriceBoxes(DB.gold or 0,DB.silver or 0,DB.copper or 0) end
   end
 end
 
