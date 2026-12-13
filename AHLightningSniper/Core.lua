@@ -62,11 +62,12 @@ local function Usable(b)
   if b.IsEnabled and not b:IsEnabled() then return false end
   return true
 end
-local function SearchText()
+local function SearchEditBox()
   local ah,browse=_G.AuctionHouseFrame,_G.AuctionFrame
   local candidates={
-    ah and ah.SearchBar and ah.SearchBar.SearchBox,
     ah and ah.SearchBar and ah.SearchBar.SearchBox and ah.SearchBar.SearchBox.EditBox,
+    ah and ah.SearchBar and ah.SearchBar.SearchBox,
+    ah and ah.BrowseFrame and ah.BrowseFrame.SearchBar and ah.BrowseFrame.SearchBar.SearchBox and ah.BrowseFrame.SearchBar.SearchBox.EditBox,
     ah and ah.BrowseFrame and ah.BrowseFrame.SearchBar and ah.BrowseFrame.SearchBar.SearchBox,
     ah and ah.BrowseFrame and ah.BrowseFrame.SearchBox,
     browse and browse.SearchBox,
@@ -74,13 +75,27 @@ local function SearchText()
     _G.AuctionFrameBrowseSearchBox,
     _G.BrowseName
   }
-  for i=1,8 do
+  for i=1,#candidates do
     local box=candidates[i]
-    if box and type(box.GetText)=="function" then
-      local ok,value=pcall(box.GetText,box)
-      if ok and type(value)=="string" and value:match("%S") then return value end
-    end
+    if box and type(box.GetText)=="function" and type(box.SetText)=="function" then return box end
   end
+end
+local function SearchText()
+  local box=SearchEditBox()
+  if box then
+    local ok,value=pcall(box.GetText,box)
+    if ok and type(value)=="string" and value:match("%S") then return value end
+  end
+end
+local function SetSearchText(value)
+  local box=SearchEditBox()
+  if not box then return false end
+  local ok=pcall(box.SetText,box,tostring(value or ""))
+  if ok then
+    if box.ClearFocus then box:ClearFocus() end
+    return true
+  end
+  return false
 end
 local function ResolveItemID(searchText)
   if not searchText then return nil end
@@ -348,9 +363,18 @@ RefreshList=function()
     local mark=(selectedID==tonumber(item.itemID)) and "|cff33ff66[当前目标]|r " or "|cff999999[选择]|r "
     label:SetText(mark..tostring(item.name or ("物品ID "..item.itemID)).."  |cffffd45c最高 "..g.."金 "..si.."银 "..c.."铜|r")
     row:SetScript("OnClick",function()
-      if tonumber(DB.selectedItemID)==tonumber(item.itemID) then DB.selectedItemID=nil
-      else DB.selectedItemID=tonumber(item.itemID) end
-      if tonumber(DB.selectedItemID)==tonumber(item.itemID) then SetPriceBoxes(item.gold,item.silver,item.copper) end
+      if tonumber(DB.selectedItemID)==tonumber(item.itemID) then
+        DB.selectedItemID=nil
+      else
+        DB.selectedItemID=tonumber(item.itemID)
+        -- 选择清单项目时，同步更新拍卖行搜索框和插件顶部名称/价格。
+        currentSearchItemID=tonumber(item.itemID)
+        currentSearchItemName=item.name or ItemName(item.itemID)
+        local searchValue=currentSearchItemName
+        SetSearchText(searchValue)
+        lastSearchText=searchValue
+        SetPriceBoxes(item.gold,item.silver,item.copper)
+      end
       UpdatePriceItemName()
       if state~="IDLE" then Reset("狙击目标已切换，当前流程已安全重置。") end
       RefreshList()
