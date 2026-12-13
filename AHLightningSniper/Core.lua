@@ -5,6 +5,14 @@ local DB = AHLightningSniperDB
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
+
+-- 显式把运行中的数据库表重新绑定到 SavedVariables 名称。
+-- 游戏会在 /reload 或退出时自动序列化该全局表，无需手动调用保存 API。
+local function SaveDB()
+  DB.items = DB.items or {}
+  DB.selectedItemID = tonumber(DB.selectedItemID)
+  AHLightningSniperDB = DB
+end
 local currentSearchItemID = nil
 local currentSearchItemName = nil
 local lastSearchText = nil
@@ -560,6 +568,7 @@ setMaximumPrice:SetScript("OnClick",function()
     item.gold,item.silver,item.copper=g,si,copper
     item.name=NameFromSearchText(searchText,id) or item.name or ItemName(id)
     DB.selectedItemID=id
+    SaveDB()
     if state~="IDLE" then Reset("最高价格已修改，当前狙击流程已重置。") end
     RefreshList()
     Say("已设置 "..item.name.." 的最高单价："..Money(PriceCap(item)).."。")
@@ -567,6 +576,7 @@ setMaximumPrice:SetScript("OnClick",function()
     item={itemID=id,name=NameFromSearchText(searchText,id) or ItemName(id),gold=g,silver=si,copper=copper}
     table.insert(DB.items,item)
     DB.selectedItemID=id
+    SaveDB()
     if state~="IDLE" then Reset("狙击清单已更新，当前流程已重置。") end
     RefreshList()
     Say("已添加 "..item.name.."，最高单价："..Money(PriceCap(item)).."。")
@@ -580,6 +590,7 @@ deleteItem:SetScript("OnClick",function()
   if not index then Say("请先选中要删除的清单项目。"); return end
   local name=DB.items[index].name or tostring(DB.items[index].itemID)
   table.remove(DB.items,index); DB.selectedItemID=nil
+  SaveDB()
   UpdatePriceItemName()
   if state~="IDLE" then Reset("清单项目已删除，当前流程已重置。") end
   RefreshList(); Say("已从狙击清单删除："..name)
@@ -593,6 +604,7 @@ saveItem:SetScript("OnClick",function()
   item.gold=tonumber(_G.AHLS_GoldBox:GetText()) or 0
   item.silver=tonumber(_G.AHLS_SilverBox:GetText()) or 0
   item.copper=tonumber(_G.AHLS_CopperBox:GetText()) or 0
+  SaveDB()
   RefreshList(); Say("已更新 "..tostring(item.name).." 的最高单价："..Money(PriceCap(item)))
 end)
 local bottomDivider=panel:CreateTexture(nil,"ARTWORK")
@@ -723,6 +735,17 @@ SlashCmdList.AHLS=function(msg)
     local selected=SelectedItem()
     Say("清单项目："..#DB.items.."；当前目标："..(selected and selected.name or "无").."；最高单价："..Money(selected and PriceCap(selected) or 0).."；状态："..state); return
   end
+  if cmd=="db" then
+    local probe=tostring(DB.__save_probe or "未设置")
+    Say("数据库诊断：DB表="..type(DB).."；全局保存变量="..type(AHLightningSniperDB).."；同一张表="..tostring(AHLightningSniperDB==DB).."；清单类型="..type(DB.items).."；项目数="..tostring(DB.items and #DB.items or 0).."；保存测试标记="..probe)
+    return
+  end
+  if cmd=="dbtest" then
+    DB.__save_probe="AHLS-"..date("%Y%m%d-%H%M%S")
+    SaveDB()
+    Say("已写入 SavedVariables 测试标记："..DB.__save_probe.."；当前清单 "..#DB.items.." 项。现在请 /reload，重载后执行 /ahsniper db 检查标记和项目数。")
+    return
+  end
   if cmd=="reset" then Reset("已重置。"); return end
   if cmd=="ui" then SearchUIDiagnostics(); return end
   if cmd=="debug" then
@@ -731,5 +754,5 @@ SlashCmdList.AHLS=function(msg)
     Say("AH打开="..tostring(ahIsOpen).."；空格绑定状态="..tostring(bindingActive).."；Commodity API="..tostring(not not hasAPI).."；"..lastHotkey)
     return
   end
-  Say("命令：/ahsniper status、/ahsniper reset、/ahsniper debug、/ahsniper ui")
+  Say("命令：/ahsniper status、/ahsniper db、/ahsniper dbtest、/ahsniper reset、/ahsniper debug、/ahsniper ui")
 end
