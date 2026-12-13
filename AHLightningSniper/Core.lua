@@ -735,7 +735,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             Say(message)
             if PlaySound then
               local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
-              pcall(PlaySound,sound,"Master")
+              pcall(PlaySound,sound,"SFX")
             end
             if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo and ChatTypeInfo.RAID_WARNING then
               pcall(RaidNotice_AddMessage,RaidWarningFrame,message,ChatTypeInfo.RAID_WARNING)
