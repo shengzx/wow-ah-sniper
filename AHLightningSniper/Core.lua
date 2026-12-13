@@ -124,7 +124,10 @@ local function Hotkey()
   if state=="IDLE" then StartSearch()
   elseif state=="WAIT_RESULTS" then Say("搜索结果尚未返回，不会重复搜索。")
   elseif state=="READY" then Buy()
-  elseif state=="BUYING" or state=="CONFIRMING" then Say("购买请求处理中，不会重复下单。") end
+  elseif state=="BUYING" or state=="CONFIRMING" then
+    -- 狙击过程中忽略重复空格，不刷屏、不重复请求购买。
+    return
+  end
 end
 local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
 key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
