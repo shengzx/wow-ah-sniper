@@ -22,8 +22,6 @@ local listRows = {}
 local SetPriceBoxes
 local ResolveItemID
 local stateStarted, ahIsOpen, bindingActive = 0, false, false
-local lastHotkey = "尚未收到空格事件"
-local diagText
 local bindingOwner = CreateFrame("Frame", "AHLightningSniperBindingOwner", UIParent)
 bindingOwner:Show()
 
@@ -95,50 +93,6 @@ local function SearchText()
     local ok,value=pcall(box.GetText,box)
     if ok and type(value)=="string" and value:match("%S") then return value end
   end
-end
-local function SearchUIDiagnostics()
-  Say("===== 拍卖行搜索框诊断开始 =====")
-  local ah,browse=_G.AuctionHouseFrame,_G.AuctionFrame
-  Say("AuctionHouseFrame="..tostring(ah).."；显示="..tostring(ah and ah.IsShown and ah:IsShown()))
-  Say("AuctionFrame="..tostring(browse).."；显示="..tostring(browse and browse.IsShown and browse:IsShown()))
-  local candidates={
-    {"AuctionHouseFrame.SearchBar.SearchBox.EditBox",ah and ah.SearchBar and ah.SearchBar.SearchBox and ah.SearchBar.SearchBox.EditBox},
-    {"AuctionHouseFrame.SearchBar.SearchBox",ah and ah.SearchBar and ah.SearchBar.SearchBox},
-    {"AuctionHouseFrame.BrowseFrame.SearchBar.SearchBox.EditBox",ah and ah.BrowseFrame and ah.BrowseFrame.SearchBar and ah.BrowseFrame.SearchBar.SearchBox and ah.BrowseFrame.SearchBar.SearchBox.EditBox},
-    {"AuctionHouseFrame.BrowseFrame.SearchBar.SearchBox",ah and ah.BrowseFrame and ah.BrowseFrame.SearchBar and ah.BrowseFrame.SearchBar.SearchBox},
-    {"AuctionHouseFrame.BrowseFrame.SearchBox",ah and ah.BrowseFrame and ah.BrowseFrame.SearchBox},
-    {"AuctionFrame.SearchBox",browse and browse.SearchBox},
-    {"AuctionFrameBrowse.SearchBox",_G.AuctionFrameBrowse and _G.AuctionFrameBrowse.SearchBox},
-    {"AuctionFrameBrowseSearchBox",_G.AuctionFrameBrowseSearchBox},
-    {"BrowseName",_G.BrowseName}
-  }
-  for _,entry in ipairs(candidates) do
-    local path,obj=entry[1],entry[2]
-    if obj then
-      local value="<无 GetText>"
-      if type(obj.GetText)=="function" then
-        local ok,v=pcall(obj.GetText,obj)
-        value=ok and tostring(v or "") or ("<读取失败:"..tostring(v)..">")
-      end
-      local name="<匿名>"
-      if type(obj.GetName)=="function" then local ok,v=pcall(obj.GetName,obj); if ok and v then name=v end end
-      Say(path.." => 存在；名称="..name.."；文本="..value)
-    else
-      Say(path.." => 不存在")
-    end
-  end
-  local focus=type(GetCurrentKeyBoardFocus)=="function" and GetCurrentKeyBoardFocus() or nil
-  if focus then
-    local name=type(focus.GetName)=="function" and focus:GetName() or "<匿名>"
-    local value=type(focus.GetText)=="function" and focus:GetText() or "<无文本>"
-    Say("当前键盘焦点="..tostring(name).."；文本="..tostring(value))
-  else
-    Say("当前键盘焦点=无")
-  end
-  local value=SearchText()
-  Say("插件当前实际读取到的搜索文本="..tostring(value))
-  Say("插件识别到的物品ID="..tostring(ResolveItemID(value)))
-  Say("===== 诊断结束：请复制以上聊天框内容 =====")
 end
 local function SetSearchText(value)
   local box=SearchEditBox()
@@ -325,8 +279,6 @@ local function Buy()
   Say("已请求购买 "..ItemName(candidate.itemID).." ×"..candidate.quantity.."，正在核对服务器实际报价。")
 end
 local function Hotkey()
-  lastHotkey = "已收到空格事件：" .. date("%H:%M:%S")
-  if diagText then diagText:SetText(lastHotkey) end
   if not ahIsOpen then Say("收到空格，但拍卖行未打开。"); return end
   if not SelectedItem() then Say("狙击清单没有选中目标，空格不会执行搜索或购买。"); return end
   if state=="IDLE" then StartSearch()
@@ -618,28 +570,8 @@ hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,39)
 hint:SetText("空格：第一次搜索当前目标，结果返回后第二次按该物品限价购买。")
 hint:SetTextColor(0.88,0.86,0.80)
 
-diagText=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-diagText:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,22)
-diagText:SetText(lastHotkey)
-diagText:SetTextColor(0.62,0.78,0.92)
-
-local test=CreateFrame("Button","AHLightningSniperTestButton",panel,"UIPanelButtonTemplate")
-test:SetSize(112,28)
-test:SetPoint("BOTTOMRIGHT",panel,"BOTTOMRIGHT",-18,17)
-test:SetText("测试空格绑定")
-test:SetScript("OnClick",function()
-  local focusName="无"
-  if type(GetCurrentKeyBoardFocus)=="function" then
-    local ok,f=pcall(GetCurrentKeyBoardFocus)
-    if ok and f and type(f.GetName)=="function" then
-      local good,n=pcall(f.GetName,f); if good and n then focusName=n end
-    end
-  end
-  Say("诊断：AH打开="..tostring(ahIsOpen).."；空格绑定状态="..tostring(bindingActive).."；键盘焦点="..focusName.."；"..lastHotkey)
-end)
-
 -- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
--- 拍卖行每次打开时都会调用；按钮保留为手动诊断入口。
+-- 拍卖行每次打开时自动读取 SavedVariables。
 local function LoadDB(showMessage)
   local saved=AHLightningSniperDB
   if type(saved)~="table" then
@@ -667,13 +599,6 @@ local function LoadDB(showMessage)
   return true
 end
 
-local loadList=CreateFrame("Button","AHLightningSniperLoadListButton",panel,"UIPanelButtonTemplate")
-loadList:SetSize(100,28)
-loadList:SetPoint("RIGHT",test,"LEFT",-8,0)
-loadList:SetText("获取清单")
-loadList:SetScript("OnClick",function()
-  LoadDB(true)
-end)
 local function Anchor()
   -- 面板始终属于 UIParent，是独立窗口；初次打开时停靠在拍卖行右侧，之后可自由拖动。
   if panel.userMoved then return end
@@ -772,24 +697,6 @@ SlashCmdList.AHLS=function(msg)
     local selected=SelectedItem()
     Say("清单项目："..#DB.items.."；当前目标："..(selected and selected.name or "无").."；最高单价："..Money(selected and PriceCap(selected) or 0).."；状态："..state); return
   end
-  if cmd=="db" then
-    local probe=tostring(DB.__save_probe or "未设置")
-    Say("数据库诊断：DB表="..type(DB).."；全局保存变量="..type(AHLightningSniperDB).."；同一张表="..tostring(AHLightningSniperDB==DB).."；清单类型="..type(DB.items).."；项目数="..tostring(DB.items and #DB.items or 0).."；保存测试标记="..probe)
-    return
-  end
-  if cmd=="dbtest" then
-    DB.__save_probe="AHLS-"..date("%Y%m%d-%H%M%S")
-    SaveDB()
-    Say("已写入 SavedVariables 测试标记："..DB.__save_probe.."；当前清单 "..#DB.items.." 项。现在请 /reload，重载后执行 /ahsniper db 检查标记和项目数。")
-    return
-  end
   if cmd=="reset" then Reset("已重置。"); return end
-  if cmd=="ui" then SearchUIDiagnostics(); return end
-  if cmd=="debug" then
-    local api=C_AuctionHouse
-    local hasAPI=api and type(api.GetNumCommoditySearchResults)=="function" and type(api.GetCommoditySearchResultInfo)=="function" and type(api.StartCommoditiesPurchase)=="function" and type(api.ConfirmCommoditiesPurchase)=="function"
-    Say("AH打开="..tostring(ahIsOpen).."；空格绑定状态="..tostring(bindingActive).."；Commodity API="..tostring(not not hasAPI).."；"..lastHotkey)
-    return
-  end
-  Say("命令：/ahsniper status、/ahsniper db、/ahsniper dbtest、/ahsniper reset、/ahsniper debug、/ahsniper ui")
+  Say("命令：/ahsniper status、/ahsniper reset")
 end
