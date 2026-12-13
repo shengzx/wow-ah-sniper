@@ -154,6 +154,12 @@ panel:RegisterForDrag("LeftButton")
 panel:SetScript("OnDragStart",function(self) self:StartMoving() end)
 panel:Hide()
 
+-- 显式铺满整个面板的底色纹理，避免客户端 SetBackdrop 不生效时只显示标题栏。
+local fullPanelBG=panel:CreateTexture(nil,"BACKGROUND")
+fullPanelBG:SetAllPoints(panel)
+fullPanelBG:SetTexture("Interface\\\DialogFrame\\\UI-DialogBox-Background")
+fullPanelBG:SetVertexColor(0.045,0.035,0.020,0.97)
+
 -- 深色面板背景 + 金色边框；保留对旧客户端 SetBackdrop 的兼容。
 if panel.SetBackdrop then
   panel:SetBackdrop({
