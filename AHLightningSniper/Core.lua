@@ -145,35 +145,100 @@ local function Bind(on)
 end
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
-panel:SetSize(430,142); panel:SetFrameStrata("DIALOG"); panel:SetClampedToScreen(true); panel:EnableMouse(true); panel:SetMovable(true); panel:RegisterForDrag("LeftButton"); panel:SetScript("OnDragStart",function(self) self:StartMoving() end); panel:Hide()
-if panel.SetBackdrop then panel:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",tile=true,tileSize=32,edgeSize=24,insets={left=8,right=8,top=8,bottom=8}}) end
+panel:SetSize(500,178)
+panel:SetFrameStrata("DIALOG")
+panel:SetClampedToScreen(true)
+panel:EnableMouse(true)
+panel:SetMovable(true)
+panel:RegisterForDrag("LeftButton")
+panel:SetScript("OnDragStart",function(self) self:StartMoving() end)
+panel:Hide()
+
+-- 深色面板背景 + 金色边框；保留对旧客户端 SetBackdrop 的兼容。
+if panel.SetBackdrop then
+  panel:SetBackdrop({
+    bgFile="Interface\\Tooltips\\UI-Tooltip-Background",
+    edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",
+    tile=true,tileSize=16,edgeSize=16,
+    insets={left=4,right=4,top=4,bottom=4}
+  })
+  if panel.SetBackdropColor then panel:SetBackdropColor(0.035,0.025,0.012,0.96) end
+  if panel.SetBackdropBorderColor then panel:SetBackdropBorderColor(0.78,0.58,0.20,1) end
+end
+
+-- 标题栏
+local titleBar=panel:CreateTexture(nil,"BACKGROUND")
+titleBar:SetPoint("TOPLEFT",panel,"TOPLEFT",7,-7)
+titleBar:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-7,-7)
+titleBar:SetHeight(30)
+titleBar:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
+titleBar:SetVertexColor(0.22,0.15,0.045,0.95)
+
 local title=panel:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
-title:SetPoint("TOPLEFT",panel,"TOPLEFT",16,-12); title:SetText("AH闪电狙击  |  最高单价（拖动标题栏可移动）")
+title:SetPoint("LEFT",titleBar,"LEFT",12,0)
+title:SetText("|cffffd45cAH闪电狙击|r  |cffd8c28a最高单价|r")
+
+local divider=panel:CreateTexture(nil,"ARTWORK")
+divider:SetColorTexture(0.72,0.53,0.20,0.65)
+divider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-43)
+divider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-43)
+divider:SetHeight(1)
+
 local function Save()
   DB.gold=tonumber(_G.AHLS_GoldBox:GetText()) or 0
   DB.silver=tonumber(_G.AHLS_SilverBox:GetText()) or 0
   DB.copper=tonumber(_G.AHLS_CopperBox:GetText()) or 0
   Say("最高单价已保存："..Money(Cap()))
 end
+
 local function MoneyBox(name,label,x,value)
   local l=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-  l:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-39); l:SetText(label)
+  l:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-54)
+  l:SetText(label)
+  l:SetTextColor(1,0.84,0.42)
+
   local e=CreateFrame("EditBox",name,panel,"InputBoxTemplate")
-  e:SetSize(92,34); e:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-51); e:SetAutoFocus(false); e:SetNumeric(true); e:SetMaxLetters(7); e:SetFontObject(GameFontHighlightLarge); e:SetText(tostring(value or 0))
+  e:SetSize(82,30)
+  e:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-69)
+  e:SetAutoFocus(false)
+  e:SetNumeric(true)
+  e:SetMaxLetters(7)
+  e:SetFontObject(GameFontHighlightLarge)
+  e:SetText(tostring(value or 0))
   e:SetScript("OnEnterPressed",function(self) self:ClearFocus(); Save() end)
   e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
 end
-MoneyBox("AHLS_GoldBox","金币",18,DB.gold or 0)
-MoneyBox("AHLS_SilverBox","银币",150,DB.silver or 0)
-MoneyBox("AHLS_CopperBox","铜币",282,DB.copper or 0)
+
+MoneyBox("AHLS_GoldBox","金币",20,DB.gold or 0)
+MoneyBox("AHLS_SilverBox","银币",132,DB.silver or 0)
+MoneyBox("AHLS_CopperBox","铜币",244,DB.copper or 0)
+
 local save=CreateFrame("Button","AHLightningSniperSaveButton",panel,"UIPanelButtonTemplate")
-save:SetSize(82,30); save:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-16,-55); save:SetText("保存"); save:SetScript("OnClick",Save)
-local test=CreateFrame("Button","AHLightningSniperTestButton",panel,"UIPanelButtonTemplate")
-test:SetSize(104,28); test:SetPoint("BOTTOMRIGHT",panel,"BOTTOMRIGHT",-16,12); test:SetText("测试空格绑定")
+save:SetSize(96,30)
+save:SetPoint("TOPLEFT",panel,"TOPLEFT",370,-68)
+save:SetText("保存价格")
+save:SetScript("OnClick",Save)
+
+local bottomDivider=panel:CreateTexture(nil,"ARTWORK")
+bottomDivider:SetColorTexture(0.45,0.35,0.18,0.45)
+bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-112)
+bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-112)
+bottomDivider:SetHeight(1)
+
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",16,25); hint:SetText("空格：第一次搜索，结果返回后第二次按限价购买。")
+hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,39)
+hint:SetText("空格：第一次搜索，结果返回后第二次按限价购买。")
+hint:SetTextColor(0.88,0.86,0.80)
+
 diagText=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-diagText:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",16,10); diagText:SetText(lastHotkey)
+diagText:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,22)
+diagText:SetText(lastHotkey)
+diagText:SetTextColor(0.62,0.78,0.92)
+
+local test=CreateFrame("Button","AHLightningSniperTestButton",panel,"UIPanelButtonTemplate")
+test:SetSize(112,28)
+test:SetPoint("BOTTOMRIGHT",panel,"BOTTOMRIGHT",-18,17)
+test:SetText("测试空格绑定")
 test:SetScript("OnClick",function()
   local focusName="无"
   if type(GetCurrentKeyBoardFocus)=="function" then
