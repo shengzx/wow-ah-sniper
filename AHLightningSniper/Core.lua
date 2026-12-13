@@ -12,6 +12,7 @@ local searchPollElapsed = 0
 local searchPreviewText = nil
 local listRows = {}
 local SetPriceBoxes
+local ResolveItemID
 local stateStarted, ahIsOpen, bindingActive = 0, false, false
 local lastHotkey = "尚未收到空格事件"
 local diagText
@@ -141,7 +142,7 @@ local function SetSearchText(value)
   end
   return false
 end
-local function ResolveItemID(searchText)
+ResolveItemID=function(searchText)
   if not searchText then return nil end
   searchText=tostring(searchText)
   -- 完整物品链接是最可靠的来源。
@@ -444,14 +445,17 @@ local function SyncSearchItem()
     DB.selectedItemID=item and id or nil
     if item then SetPriceBoxes(item.gold,item.silver,item.copper)
     else SetPriceBoxes(0,0,0) end
-    -- 只有 Shift+左键产生的物品链接才自动触发可见的拍卖行 UI 搜索，避免普通文字编辑时反复查询。
+    -- Shift+左键在 Forever 客户端可能只填入纯物品名称，而不是物品链接。
+    -- 只要搜索框内容发生变化且能精确解析出物品 ID，就直接调用拍卖行原生搜索栏。
+    -- 普通未识别的输入（例如正在输入的半截文字）不会触发搜索。
+    local plainName=currentSearchItemName or ItemName(id)
+    if state~="IDLE" then Reset("搜索物品已切换，旧的狙击流程已重置。") end
+    -- 如果输入的是完整物品链接，先规范成纯名称；纯名称则不再重复改写搜索框。
     if searchText and tostring(searchText):match("|Hitem:%d+") then
-      if state~="IDLE" then Reset("搜索物品已切换，旧的狙击流程已重置。") end
-      local plainName=currentSearchItemName or ItemName(id)
       SetSearchText(plainName)
       lastSearchText=plainName
-      SearchAuctionHouseUI(id,plainName)
     end
+    SearchAuctionHouseUI(id,plainName)
   end
   UpdatePriceItemName()
   if RefreshList then RefreshList() end
