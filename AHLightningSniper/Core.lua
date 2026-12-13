@@ -131,6 +131,50 @@ local function Cheapest(id)
   if not best then return nil,"没有可购买的有效挂单。" end
   return best
 end
+local function SearchAuctionHouseUI(itemID,itemName)
+  local ah=_G.AuctionHouseFrame
+  local bar=ah and ah.SearchBar
+  local name=tostring(itemName or ItemName(itemID) or "")
+  if not ah or not ah:IsShown() or not bar then
+    Say("已识别物品，但未找到当前拍卖行搜索栏，无法刷新可见结果。")
+    return false
+  end
+  -- 先把链接转换为纯物品名称，交给暴雪拍卖行搜索栏走完整的原生 UI 搜索流程。
+  if bar.SetSearchText then
+    local ok,err=pcall(bar.SetSearchText,bar,name)
+    if not ok then Say("设置拍卖行搜索文字失败："..tostring(err)); return false end
+  elseif bar.SearchBox and bar.SearchBox.SetText then
+    bar.SearchBox:SetText(name)
+  else
+    Say("当前拍卖行搜索栏缺少可用的搜索输入框。")
+    return false
+  end
+  if ah.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
+    pcall(ah.SetDisplayMode,ah,AuctionHouseFrameDisplayMode.Buy)
+  end
+  if type(bar.StartSearch)=="function" then
+    local ok,err=pcall(bar.StartSearch,bar)
+    if not ok then Say("拍卖行界面搜索失败："..tostring(err)); return false end
+    Say("已通过拍卖行原生界面搜索："..name.."。")
+    return true
+  end
+  -- 兼容部分 Forever 客户端的搜索按钮结构。
+  local buttons={
+    bar.SearchButton,
+    bar.SearchBox and bar.SearchBox.SearchButton,
+    ah.SearchButton,
+    _G.AuctionHouseFrameSearchBarSearchButton
+  }
+  for i=1,#buttons do
+    local button=buttons[i]
+    if Usable(button) then
+      local ok,err=pcall(button.Click,button)
+      if ok then Say("已点击拍卖行原生搜索按钮："..name.."。"); return true end
+    end
+  end
+  Say("已填入物品名称，但当前客户端没有找到可调用的原生搜索入口。")
+  return false
+end
 local function SearchAuctionItem(itemID,forSniping)
   local api=C_AuctionHouse
   if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
@@ -154,7 +198,7 @@ local function SearchAuctionItem(itemID,forSniping)
     else Say("调用原生拍卖行搜索失败："..tostring(err)) end
     return false
   end
-  Say("已自动搜索拍卖行："..ItemName(itemID).."（ID "..itemID.."）。")
+  Say("已发送物品 ID 查询："..ItemName(itemID).."（ID "..itemID.."）。")
   return true
 end
 local function StartSearch()
@@ -306,11 +350,13 @@ local function SyncSearchItem()
     DB.selectedItemID=item and id or nil
     if item then SetPriceBoxes(item.gold,item.silver,item.copper)
     else SetPriceBoxes(0,0,0) end
-    -- 只有 Shift+左键产生的物品链接才自动触发拍卖行搜索，避免普通文字编辑时反复查询。
+    -- 只有 Shift+左键产生的物品链接才自动触发可见的拍卖行 UI 搜索，避免普通文字编辑时反复查询。
     if searchText and tostring(searchText):match("|Hitem:%d+") then
-      local isSelected=item and tonumber(item.itemID)==tonumber(DB.selectedItemID)
       if state~="IDLE" then Reset("搜索物品已切换，旧的狙击流程已重置。") end
-      SearchAuctionItem(id,isSelected)
+      local plainName=currentSearchItemName or ItemName(id)
+      SetSearchText(plainName)
+      lastSearchText=plainName
+      SearchAuctionHouseUI(id,plainName)
     end
   end
   UpdatePriceItemName()
