@@ -4,7 +4,8 @@ AHLightningSniperDB = AHLightningSniperDB or {}
 local DB = AHLightningSniperDB
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local stateStarted, ahIsOpen, bindingActive = 0, false, false
-local bindingOwner = CreateFrame("Frame")
+local bindingOwner = CreateFrame("Frame", "AHLightningSniperBindingOwner", UIParent)
+bindingOwner:Show()
 
 local function Say(s) if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. tostring(s)) end end
 local function Cap()
@@ -94,19 +95,23 @@ local function Hotkey()
   elseif state=="BUYING" or state=="CONFIRMING" then Say("购买请求处理中，不会重复下单。") end
 end
 local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
-key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey)
+key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
 local function Bind(on)
   if not SetOverrideBindingClick or bindingActive==on then return end
   ClearOverrideBindings(bindingOwner)
-  if on then SetOverrideBindingClick(bindingOwner,true,"SPACE","AHLightningSniperHotkeyButton") end
+  if on then
+    -- 使用明确的 LeftButton 点击绑定；绑定所有者保持显示，避免隐藏 owner 导致覆盖键位失效。
+    bindingOwner:Show()
+    SetOverrideBindingClick(bindingOwner,true,"SPACE","AHLightningSniperHotkeyButton","LeftButton")
+  end
   bindingActive=on
 end
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
-panel:SetSize(390,104); panel:SetFrameStrata("DIALOG"); panel:Hide()
+panel:SetSize(430,142); panel:SetFrameStrata("DIALOG"); panel:SetClampedToScreen(true); panel:EnableMouse(true); panel:SetMovable(true); panel:RegisterForDrag("LeftButton"); panel:SetScript("OnDragStart",function(self) self:StartMoving() end); panel:SetScript("OnDragStop",function(self) self:StopMovingOrSizing() end); panel:Hide()
 if panel.SetBackdrop then panel:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",tile=true,tileSize=32,edgeSize=24,insets={left=8,right=8,top=8,bottom=8}}) end
 local title=panel:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
-title:SetPoint("TOPLEFT",panel,"TOPLEFT",16,-12); title:SetText("AH闪电狙击  |  最高单价")
+title:SetPoint("TOPLEFT",panel,"TOPLEFT",16,-12); title:SetText("AH闪电狙击  |  最高单价（拖动标题栏可移动）")
 local function Save()
   DB.gold=tonumber(_G.AHLS_GoldBox:GetText()) or 0
   DB.silver=tonumber(_G.AHLS_SilverBox:GetText()) or 0
@@ -117,23 +122,30 @@ local function MoneyBox(name,label,x,value)
   local l=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
   l:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-39); l:SetText(label)
   local e=CreateFrame("EditBox",name,panel,"InputBoxTemplate")
-  e:SetSize(76,28); e:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-47); e:SetAutoFocus(false); e:SetNumeric(true); e:SetMaxLetters(7); e:SetFontObject(GameFontHighlightLarge); e:SetText(tostring(value or 0))
+  e:SetSize(92,34); e:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-51); e:SetAutoFocus(false); e:SetNumeric(true); e:SetMaxLetters(7); e:SetFontObject(GameFontHighlightLarge); e:SetText(tostring(value or 0))
   e:SetScript("OnEnterPressed",function(self) self:ClearFocus(); Save() end)
   e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
 end
 MoneyBox("AHLS_GoldBox","金币",18,DB.gold or 0)
-MoneyBox("AHLS_SilverBox","银币",137,DB.silver or 0)
-MoneyBox("AHLS_CopperBox","铜币",256,DB.copper or 0)
+MoneyBox("AHLS_SilverBox","银币",150,DB.silver or 0)
+MoneyBox("AHLS_CopperBox","铜币",282,DB.copper or 0)
 local save=CreateFrame("Button","AHLightningSniperSaveButton",panel,"UIPanelButtonTemplate")
-save:SetSize(74,26); save:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-16,-48); save:SetText("保存"); save:SetScript("OnClick",Save)
+save:SetSize(82,30); save:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-16,-55); save:SetText("保存"); save:SetScript("OnClick",Save)
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",16,12); hint:SetText("空格：第一次搜索，第二次按限价尝试购买")
+hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",16,14); hint:SetText("空格：第一次触发当前搜索，结果返回后第二次按限价购买。仅支持草药、矿石、布料等商品。")
 local function Anchor()
+  -- 面板始终属于 UIParent，是独立窗口；初次打开时停靠在拍卖行右侧，之后可自由拖动。
+  if panel.userMoved then return end
+  panel:SetParent(UIParent)
   panel:ClearAllPoints()
   local a=_G.AuctionHouseFrame or _G.AuctionFrame
-  if a then panel:SetParent(a); panel:SetPoint("TOP",a,"TOP",0,-8)
-  else panel:SetParent(UIParent); panel:SetPoint("TOP",UIParent,"TOP",0,-120) end
+  if a and a:IsShown() then
+    panel:SetPoint("TOPLEFT",a,"TOPRIGHT",12,0)
+  else
+    panel:SetPoint("CENTER",UIParent,"CENTER",0,0)
+  end
 end
+panel:SetScript("OnDragStop",function(self) self:StopMovingOrSizing(); self.userMoved=true end)
 local function Refresh()
   if ahIsOpen then Anchor(); panel:Show() else panel:Hide(); Bind(false) end
 end
