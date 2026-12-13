@@ -279,7 +279,6 @@ local function SearchAuctionItem(itemID,forSniping)
     else Say("调用原生拍卖行搜索失败："..tostring(err)) end
     return false
   end
-  Say("已发送物品 ID 查询："..ItemName(itemID).."（ID "..itemID.."）。")
   return true
 end
 local function StartSearch()
@@ -726,8 +725,13 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       activeItemID=id
       local selected=SelectedItem()
       if selected and tonumber(selected.itemID)==tonumber(id) then
+        local best,why=Cheapest(id)
+        if best then
+          Say(tostring(selected.name or ItemName(id)).."｜当前最低价："..Money(best.unitPrice).."/个｜数量："..tostring(best.quantity))
+        else
+          Say(tostring(selected.name or ItemName(id)).."｜当前最低价：暂无有效挂单｜数量：0")
+        end
         if autoSniping then
-          local best,why=Cheapest(id)
           if best and best.unitPrice<PriceCap(selected) then
             state="READY"; stateStarted=GetTime()
             autoNextScanAt=0
@@ -745,7 +749,11 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             autoNextScanAt=GetTime()+autoInterval
           end
         else
-          state="READY"; stateStarted=GetTime(); Say("商品搜索结果已返回："..ItemName(id).."。再按一次空格尝试购买。")
+          if best then
+            state="READY"; stateStarted=GetTime(); Say("再按一次空格尝试购买。")
+          else
+            Reset(why or "当前没有可购买的有效挂单。")
+          end
         end
       else
         Reset("返回的搜索结果不是当前选中的狙击目标，本次不购买。")
