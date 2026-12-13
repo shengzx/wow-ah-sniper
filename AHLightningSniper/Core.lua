@@ -75,6 +75,7 @@ local function ItemIcon(id)
 end
 local function Reset(msg)
   state,activeItemID,candidate,quote="IDLE",nil,nil,nil; stateStarted=0
+  if autoSniping and ahIsOpen then autoNextScanAt=GetTime()+autoInterval end
   if msg then Say(msg) end
 end
 local function SelectedItem()
