@@ -254,20 +254,23 @@ local listHint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 listHint:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-142)
 listHint:SetText("先用拍卖行原生搜索物品，结果返回后点击“添加当前结果”；选中一项后空格只处理该物品。")
 listHint:SetTextColor(0.78,0.76,0.70)
-local listArea=CreateFrame("Frame",nil,panel)
+local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-164)
 listArea:SetSize(524,142)
-local function SetPriceBoxes(g,s,c)
+local listContent=CreateFrame("Frame",nil,listArea)
+listContent:SetSize(500,142)
+listArea:SetScrollChild(listContent)
+function SetPriceBoxes(g,s,c)
   _G.AHLS_GoldBox:SetText(tostring(g or 0)); _G.AHLS_SilverBox:SetText(tostring(s or 0)); _G.AHLS_CopperBox:SetText(tostring(c or 0))
 end
 local function RefreshList()
   for _,row in ipairs(listRows) do row:Hide(); row:SetParent(nil) end
   wipe(listRows)
   local selectedID=tonumber(DB.selectedItemID)
+  listContent:SetHeight(math.max(142,#DB.items*20))
   for i,item in ipairs(DB.items) do
-    if i>7 then break end
-    local row=CreateFrame("Button",nil,listArea)
-    row:SetSize(510,19); row:SetPoint("TOPLEFT",listArea,"TOPLEFT",0,-((i-1)*20))
+    local row=CreateFrame("Button",nil,listContent)
+    row:SetSize(500,19); row:SetPoint("TOPLEFT",listContent,"TOPLEFT",0,-((i-1)*20))
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
     local label=row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
     label:SetPoint("LEFT",row,"LEFT",5,0); label:SetJustifyH("LEFT"); label:SetWidth(505)
@@ -277,12 +280,13 @@ local function RefreshList()
     row:SetScript("OnClick",function()
       if tonumber(DB.selectedItemID)==tonumber(item.itemID) then DB.selectedItemID=nil
       else DB.selectedItemID=tonumber(item.itemID) end
+      if tonumber(DB.selectedItemID)==tonumber(item.itemID) then SetPriceBoxes(item.gold,item.silver,item.copper) end
       if state~="IDLE" then Reset("狙击目标已切换，当前流程已安全重置。") end
       RefreshList()
     end)
     table.insert(listRows,row)
   end
-  if #DB.items>7 then listHint:SetText("清单共 "..#DB.items.." 项；当前列表显示前 7 项。点击项目可单选/取消目标。") end
+  listHint:SetText("清单共 "..#DB.items.." 项；滚动查看全部。点击项目可单选/取消目标。")
 end
 local addCurrent=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 addCurrent:SetSize(150,27); addCurrent:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-318)
@@ -323,8 +327,8 @@ saveItem:SetScript("OnClick",function()
 end)
 local bottomDivider=panel:CreateTexture(nil,"ARTWORK")
 bottomDivider:SetColorTexture(0.45,0.35,0.18,0.45)
-bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-112)
-bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-112)
+bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-352)
+bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-352)
 bottomDivider:SetHeight(1)
 
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
