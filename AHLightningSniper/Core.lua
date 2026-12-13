@@ -7,6 +7,7 @@ DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
 local currentSearchItemID = nil
 local listRows = {}
+local SetPriceBoxes
 local stateStarted, ahIsOpen, bindingActive = 0, false, false
 local lastHotkey = "尚未收到空格事件"
 local diagText
@@ -49,7 +50,7 @@ local function SelectedItem()
   if not id then return nil end
   return FindListItem(id)
 end
-local function RefreshList() end
+local RefreshList
 local function Usable(b)
   if not b or type(b.Click)~="function" then return false end
   if b.IsObjectType and not b:IsObjectType("Button") then return false end
@@ -242,7 +243,7 @@ MoneyBox("AHLS_CopperBox","铜币",244,DB.copper or 0)
 local save=CreateFrame("Button","AHLightningSniperSaveButton",panel,"UIPanelButtonTemplate")
 save:SetSize(96,30)
 save:SetPoint("TOPLEFT",panel,"TOPLEFT",370,-68)
-save:SetText("保存/修改价格")
+save:SetText("设为添加默认价")
 save:SetScript("OnClick",Save)
 
 -- 狙击清单：从拍卖行原生商品搜索结果取得 itemID，保存后狙击阶段只使用 ID，不做名称解析或网络查询。
@@ -260,10 +261,10 @@ listArea:SetSize(524,142)
 local listContent=CreateFrame("Frame",nil,listArea)
 listContent:SetSize(500,142)
 listArea:SetScrollChild(listContent)
-function SetPriceBoxes(g,s,c)
+SetPriceBoxes=function(g,s,c)
   _G.AHLS_GoldBox:SetText(tostring(g or 0)); _G.AHLS_SilverBox:SetText(tostring(s or 0)); _G.AHLS_CopperBox:SetText(tostring(c or 0))
 end
-local function RefreshList()
+RefreshList=function()
   for _,row in ipairs(listRows) do row:Hide(); row:SetParent(nil) end
   wipe(listRows)
   local selectedID=tonumber(DB.selectedItemID)
