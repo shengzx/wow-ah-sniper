@@ -48,7 +48,7 @@ local function SearchText()
     _G.AuctionFrameBrowseSearchBox,
     _G.BrowseName
   }
-  for i=1,#candidates do
+  for i=1,8 do
     local box=candidates[i]
     if box and type(box.GetText)=="function" then
       local ok,value=pcall(box.GetText,box)
