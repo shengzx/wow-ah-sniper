@@ -108,7 +108,7 @@ local function Bind(on)
 end
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
-panel:SetSize(430,142); panel:SetFrameStrata("DIALOG"); panel:SetClampedToScreen(true); panel:EnableMouse(true); panel:SetMovable(true); panel:RegisterForDrag("LeftButton"); panel:SetScript("OnDragStart",function(self) self:StartMoving() end); panel:SetScript("OnDragStop",function(self) self:StopMovingOrSizing() end); panel:Hide()
+panel:SetSize(430,142); panel:SetFrameStrata("DIALOG"); panel:SetClampedToScreen(true); panel:EnableMouse(true); panel:SetMovable(true); panel:RegisterForDrag("LeftButton"); panel:SetScript("OnDragStart",function(self) self:StartMoving() end); panel:Hide()
 if panel.SetBackdrop then panel:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",tile=true,tileSize=32,edgeSize=24,insets={left=8,right=8,top=8,bottom=8}}) end
 local title=panel:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
 title:SetPoint("TOPLEFT",panel,"TOPLEFT",16,-12); title:SetText("AH闪电狙击  |  最高单价（拖动标题栏可移动）")
@@ -207,7 +207,8 @@ SlashCmdList.AHLS=function(msg)
   if cmd=="reset" then Reset("已重置。"); return end
   if cmd=="debug" then
     local b=SearchButton()
-    Say("拍卖行打开="..tostring(ahIsOpen).."；搜索按钮="..tostring(b and b:GetName() or "未找到").."；AuctionHouseFrame="..tostring(_G.AuctionHouseFrame~=nil).."；AuctionFrame="..tostring(_G.AuctionFrame~=nil))
+    local focus=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+    Say("AH打开="..tostring(ahIsOpen).."；搜索按钮="..tostring(b and b:GetName() or "未找到").."；空格绑定="..tostring(bindingActive).."；键盘焦点="..tostring(focus and focus:GetName() or "无").."；Commodity API="..tostring(C_AuctionHouse and C_AuctionHouse.GetNumCommoditySearchResults and C_AuctionHouse.GetCommoditySearchResultInfo and C_AuctionHouse.StartCommoditiesPurchase and C_AuctionHouse.ConfirmCommoditiesPurchase and true or false).."；结果事件=COMMODITY_SEARCH_RESULTS_UPDATED")
     return
   end
   Say("命令：/ahsniper status、/ahsniper reset、/ahsniper debug")
