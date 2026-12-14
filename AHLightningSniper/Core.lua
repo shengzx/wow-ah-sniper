@@ -919,12 +919,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
       RefreshAfterPurchaseFailure(candidate.itemID,"购买失败或商品已被抢先买走，旧候选已作废并刷新。")
     end
-  elseif event=="AUCTION_HOUSE_SHOW_ERROR" then
-    -- 这是拍卖行界面的通用错误事件，可能属于上一轮/其他界面操作；
-    -- 不再用它直接清除当前搜索或购买状态，具体搜索失败由超时与购买专属事件处理。
-    if state=="IDLE" and not autoSniping then
-      -- 空闲时仅保留游戏原生错误提示，不改动插件状态。
-    end
+  -- AUCTION_HOUSE_SHOW_ERROR 是通用界面事件，不用于重置狙击状态；搜索超时由 OnUpdate 处理。
   end
 end)
 ADDON:SetScript("OnUpdate",function(_,elapsed)
