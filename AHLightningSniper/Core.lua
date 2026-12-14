@@ -296,8 +296,9 @@ local function SearchAuctionItem(itemID,forSniping,forceRefresh)
     state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
     stateStarted=searchStartedAt
   end
-  -- 购买失败后优先使用专用刷新接口，要求拍卖行重新获取该商品的挂单结果。
-  local useRefresh=forceRefresh and type(api.RefreshCommoditySearchResults)=="function"
+  -- 狙击搜索统一请求刷新服务器商品结果，不复用客户端已有的搜索结果缓存。
+  -- forceRefresh 参数保留兼容旧调用；所有狙击扫描均优先走刷新接口。
+  local useRefresh=forSniping and type(api.RefreshCommoditySearchResults)=="function"
   local ok,err
   if useRefresh then
     ok,err=pcall(api.RefreshCommoditySearchResults,itemID)
@@ -800,7 +801,11 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; autoSniping=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
-    if state=="WAIT_RESULTS" then
+    local itemKey=...
+    local resultItemID=type(itemKey)=="table" and tonumber(itemKey.itemID) or nil
+    local selected=SelectedItem()
+    -- 只处理与当前狙击目标相同的单件搜索事件，其他页面的搜索不能结束本轮狙击。
+    if state=="WAIT_RESULTS" and selected and resultItemID==tonumber(selected.itemID) then
       Reset("搜索结果属于单件物品，不属于当前版本支持的 Commodity 商品；本次只支持草药、矿石、布料等可堆叠商品。")
     end
   elseif event=="COMMODITY_SEARCH_RESULTS_UPDATED" then
@@ -915,7 +920,11 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       RefreshAfterPurchaseFailure(candidate.itemID,"购买失败或商品已被抢先买走，旧候选已作废并刷新。")
     end
   elseif event=="AUCTION_HOUSE_SHOW_ERROR" then
-    if state~="IDLE" then Reset("拍卖行返回错误，本次结束。") end
+    -- 这是拍卖行界面的通用错误事件，可能属于上一轮/其他界面操作；
+    -- 不再用它直接清除当前搜索或购买状态，具体搜索失败由超时与购买专属事件处理。
+    if state=="IDLE" and not autoSniping then
+      -- 空闲时仅保留游戏原生错误提示，不改动插件状态。
+    end
   end
 end)
 ADDON:SetScript("OnUpdate",function(_,elapsed)
@@ -937,7 +946,10 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       SearchAuctionItem(selected.itemID,true)
     end
   end
-  if state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
+  if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>2.5 then
+    -- 搜索请求超时：丢弃本轮状态，避免一直等待或把后续无关事件当成本轮结果。
+    Reset("搜索结果等待超时，本轮已作废，准备重新搜索。","error",true)
+  elseif state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
     -- 候选过期只清除本地缓存，不额外发起搜索；自动模式按原间隔继续扫描。
     if autoSniping then
       Reset()
