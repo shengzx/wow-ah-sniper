@@ -912,10 +912,11 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             foundAt=foundAt,
             searchStartedAt=searchStartedAt,
             searchDuration=math.max(0,foundAt-searchStartedAt),
-            searchSequence=searchSequence
+            searchSequence=searchSequence,
+            searchResultEvent=event
           }
           local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，整单数量 "..tostring(best.quantity).."，最高限价 "..Money(cap).."。请立即右键购买。"
-          Say(message)
+          -- 候选和 READY 状态已先写入；提醒优先播放声音，再显示屏幕警告，最后发送聊天文字。
           if PlaySound then
             local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
             pcall(PlaySound,sound,"SFX")
@@ -923,6 +924,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo and ChatTypeInfo.RAID_WARNING then
             pcall(RaidNotice_AddMessage,RaidWarningFrame,message,ChatTypeInfo.RAID_WARNING)
           end
+          Say(message)
         else
           local reason
           if best then
@@ -954,7 +956,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if old.brute then
         msg="暴力购买报价超过限价，已取消本次 "..tostring(old.quantity).." 个请求；服务器报价 "..Money(unit).."/个（总价 "..Money(total).."），最高限价 "..Money(old.cap).."。"
       else
-        msg="服务器报价超过最高限价，已放弃本轮，立即开始下一轮搜索（服务器响应 "..string.format("%.2f",quoteDelay).." 秒）。"
+        local searchedPrice=tonumber(old.listedUnitPrice) or 0
+        local searchDelay=tonumber(old.searchDuration) or 0
+        msg="报价不符：第"..tostring(old.searchSequence or "?").."轮搜索最低 "..Money(searchedPrice).."/个 ×"..tostring(old.quantity).."，服务器实际报价 "..Money(unit).."/个；搜索耗时 "..string.format("%.2f",searchDelay).." 秒，报价响应 "..string.format("%.2f",quoteDelay).." 秒。已放弃旧结果，立即重搜。"
       end
       RefreshAfterPurchaseFailure(old.itemID,msg)
       return
