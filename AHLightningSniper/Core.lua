@@ -57,6 +57,11 @@ local function PriceCap(item)
   if not item then return 0 end
   return math.max(0, math.floor((tonumber(item.gold) or 0)*10000 + (tonumber(item.silver) or 0)*100 + (tonumber(item.copper) or 0)))
 end
+-- 传统模式允许服务器实际平均单价最多高于用户最高限价 10%。
+-- 使用整数铜币计算，避免浮点边界误差；暴力模式仍使用原始最高限价。
+local function TraditionalQuoteLimit(cap)
+  return math.floor((tonumber(cap) or 0)*1.10)
+end
 local function SplitMoney(v)
   v=math.max(0,math.floor(tonumber(v) or 0))
   return math.floor(v/10000),math.floor((v%10000)/100),v%100
@@ -367,7 +372,7 @@ local function Buy(selected)
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
   if not ok then RefreshAfterPurchaseFailure(failedItemID,"发起购买报价失败，旧候选已作废并刷新："..tostring(e)); return end
-  Say("已请求整单购买 "..ItemName(requestItemID).." ×"..requestQuantity.."（发现至请求 "..string.format("%.2f",requestDelay).." 秒），正在核对服务器实际报价。")
+  Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."（搜索可见 "..tostring(candidate.listedQuantity or requestQuantity).." 个，按约 50% 数量请求；发现至请求 "..string.format("%.2f",requestDelay).." 秒），正在核对服务器实际报价。")
 end
 local function StartBrutePurchase(selected)
   if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
@@ -903,9 +908,12 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         if best and cap>0 and best.unitPrice<cap then
           state,stateStarted="READY",GetTime()
           local foundAt=GetTime()
+          local visibleQuantity=math.max(1,math.floor(tonumber(best.quantity) or 1))
+          local requestQuantity=math.max(1,math.floor(visibleQuantity*0.5))
           candidate={
             itemID=tonumber(id),
-            quantity=tonumber(best.quantity),
+            quantity=requestQuantity,
+            listedQuantity=visibleQuantity,
             listedUnitPrice=tonumber(best.unitPrice),
             cap=cap,
             itemName=selected.name or ItemName(id),
@@ -915,7 +923,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             searchSequence=searchSequence,
             searchResultEvent=event
           }
-          local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，整单数量 "..tostring(best.quantity).."，最高限价 "..Money(cap).."。请立即右键购买。"
+          local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（约 50%），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."。请立即右键购买。"
           -- 候选和 READY 状态已先写入；提醒优先播放声音，再显示屏幕警告，最后发送聊天文字。
           if PlaySound then
             local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
@@ -949,16 +957,18 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"服务器报价数据无效，旧候选已作废并刷新。"); return end
     local quoteDelay=math.max(0,GetTime()-(tonumber(candidate.buyStartedAt) or GetTime()))
     quote={unitPrice=unit,totalPrice=total,responseTime=quoteDelay}
-    if unit>=candidate.cap or total>=candidate.cap*candidate.quantity then
-      local old=candidate
+    local old=candidate
+    local quoteLimit=old.brute and tonumber(old.cap) or TraditionalQuoteLimit(old.cap)
+    local totalLimit=quoteLimit*old.quantity
+    if unit>quoteLimit or total>totalLimit then
       if C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
       local msg
       if old.brute then
-        msg="暴力购买报价超过限价，已取消本次 "..tostring(old.quantity).." 个请求；服务器报价 "..Money(unit).."/个（总价 "..Money(total).."），最高限价 "..Money(old.cap).."。"
+        msg="暴力购买报价超过最高限价，已取消本次 "..tostring(old.quantity).." 个请求；服务器报价 "..Money(unit).."/个（总价 "..Money(total).."），最高限价 "..Money(old.cap).."。"
       else
         local searchedPrice=tonumber(old.listedUnitPrice) or 0
         local searchDelay=tonumber(old.searchDuration) or 0
-        msg="报价不符：第"..tostring(old.searchSequence or "?").."轮搜索最低 "..Money(searchedPrice).."/个 ×"..tostring(old.quantity).."，服务器实际报价 "..Money(unit).."/个；搜索耗时 "..string.format("%.2f",searchDelay).." 秒，报价响应 "..string.format("%.2f",quoteDelay).." 秒。已放弃旧结果，立即重搜。"
+        msg="报价超过容忍上限：第"..tostring(old.searchSequence or "?").."轮搜索最低 "..Money(searchedPrice).."/个；搜索可见 "..tostring(old.listedQuantity or old.quantity).." 个，本次请求 "..tostring(old.quantity).." 个；服务器实际平均报价 "..Money(unit).."/个（总价 "..Money(total).."），最高限价 "..Money(old.cap).."，允许上限 "..Money(quoteLimit).."；搜索耗时 "..string.format("%.2f",searchDelay).." 秒，报价响应 "..string.format("%.2f",quoteDelay).." 秒。已放弃旧结果，立即重搜。"
       end
       RefreshAfterPurchaseFailure(old.itemID,msg)
       return
