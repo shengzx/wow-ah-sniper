@@ -7,9 +7,12 @@ local DB = AHLightningSniperAccountDB
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterval) or 1.0, 0
+local bruteMode=DB.bruteMode==true
+local bruteQuantity=tonumber(DB.bruteQuantity) or 3
+if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity~=20 then bruteQuantity=3 end
 if autoInterval~=0.3 and autoInterval~=0.5 and autoInterval~=1.0 then autoInterval=1.0 end
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
-local autoButton, intervalButton, minQuantityCheckbox
+local autoButton, intervalButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButtons
 DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
 
@@ -319,8 +322,10 @@ end
 -- 只有拍卖行发出新结果更新事件后，才会重新生成 candidate。
 local function RefreshAfterPurchaseFailure(itemID,message)
   itemID=tonumber(itemID)
+  local wasBrute=candidate and candidate.brute
   Reset(message,"error",true)
-  if ahIsOpen and itemID then
+  -- 暴力模式刻意不搜索：失败后等待下一次真实右键直接重试。
+  if not wasBrute and ahIsOpen and itemID then
     SearchAuctionItem(itemID,true,true)
   end
 end
@@ -365,14 +370,41 @@ local function Buy()
   if not ok then RefreshAfterPurchaseFailure(failedItemID,"发起购买报价失败，旧候选已作废并刷新："..tostring(e)); return end
   Say("已请求整单购买 "..ItemName(candidate.itemID).." ×"..candidate.quantity.."，正在核对服务器实际报价。")
 end
+local function StartBrutePurchase()
+  local selected=SelectedItem()
+  if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
+  local cap=PriceCap(selected)
+  if cap<=0 then Say("暴力模式：请先设置大于 0 的最高单价。","error"); return end
+  if not C_AuctionHouse or type(C_AuctionHouse.StartCommoditiesPurchase)~="function" then
+    Say("当前客户端没有可用的商品购买接口。","error"); return
+  end
+  -- 不读取搜索结果，直接按预设数量请求服务器报价；真实右键硬件事件触发此调用。
+  searchSequence=searchSequence+1
+  activeItemID=tonumber(selected.itemID)
+  candidate={
+    itemID=tonumber(selected.itemID), quantity=bruteQuantity, cap=cap,
+    itemName=selected.name or ItemName(selected.itemID),
+    listedUnitPrice=0, foundAt=GetTime(), buyStartedAt=GetTime(),
+    searchSequence=searchSequence, brute=true
+  }
+  quote=nil
+  state,stateStarted="BUYING",GetTime()
+  local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
+  if not ok then
+    Reset("暴力购买请求失败："..tostring(err),"error")
+    return
+  end
+  Say("暴力模式：已直接请求购买 "..candidate.itemName.." ×"..candidate.quantity.."，不经过搜索，等待服务器报价。")
+end
 local function Hotkey()
   if not ahIsOpen then Say("收到右键操作，但拍卖行未打开。"); return end
   if not SelectedItem() then Say("狙击清单没有选中目标，右键不会执行搜索或购买。"); return end
-  if state=="IDLE" then StartSearch()
+  if state=="IDLE" then
+    if bruteMode then StartBrutePurchase() else StartSearch() end
   elseif state=="WAIT_RESULTS" then Say("搜索结果尚未返回，请稍候。")
   elseif state=="READY" then Buy()
   elseif state=="BUYING" or state=="CONFIRMING" then
-    -- 狙击过程中忽略重复右键，不刷屏、不重复请求购买。
+    -- 狙击过程中忽略重复右键，不重复请求购买。
     return
   end
 end
@@ -392,7 +424,7 @@ local function Bind(on)
 end
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
-panel:SetSize(560,500)
+panel:SetSize(560,540)
 panel:SetFrameStrata("DIALOG")
 panel:SetClampedToScreen(true)
 panel:EnableMouse(true)
@@ -694,9 +726,47 @@ intervalButton:SetScript("OnClick",function()
 end)
 intervalButton:Show()
 UpdateAutoControls()
+-- 暴力模式：右键直接按固定数量请求服务器报价，不执行搜索。
+bruteModeButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+bruteModeButton:SetSize(102,27)
+bruteModeButton:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-390)
+local function UpdateBruteControls()
+  if bruteModeButton then bruteModeButton:SetText(bruteMode and "暴力模式：开" or "暴力模式：关") end
+  for qty,button in pairs(bruteQuantityButtons or {}) do
+    button:SetText((qty==bruteQuantity and "|cff33ff66["..qty.."个]|r" or tostring(qty).."个"))
+  end
+end
+bruteModeButton:SetScript("OnClick",function()
+  bruteMode=not bruteMode
+  DB.bruteMode=bruteMode
+  if bruteMode and autoSniping then StopAutoSniping("已切换暴力模式，自动搜索已停止。") end
+  if state~="IDLE" then Reset("购买模式已切换，当前流程已作废。","error") end
+  SaveDB()
+  UpdateBruteControls()
+  Say(bruteMode and "暴力模式已开启：右键直接尝试购买。" or "暴力模式已关闭：恢复传统搜索狙击。")
+end)
+bruteQuantityButtons={}
+for _,qty in ipairs({3,5,10,20}) do
+  local button=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+  button:SetSize(48,27)
+  button:SetPoint("LEFT",bruteModeButton,"RIGHT",5+(qty==3 and 0 or 0),0)
+  -- 使用固定坐标，避免锚点累计误差。
+  button:ClearAllPoints()
+  local x=128+(({[3]=0,[5]=54,[10]=108,[20]=162})[qty])
+  button:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-390)
+  button:SetScript("OnClick",function()
+    bruteQuantity=qty
+    DB.bruteQuantity=qty
+    SaveDB()
+    UpdateBruteControls()
+    Say("暴力购买数量已设为 "..qty.." 个。")
+  end)
+  bruteQuantityButtons[qty]=button
+end
+UpdateBruteControls()
 minQuantityCheckbox=CreateFrame("CheckButton","AHLS_MinQuantityCheckbox",panel,"UICheckButtonTemplate")
 minQuantityCheckbox:SetSize(24,24)
-minQuantityCheckbox:SetPoint("TOPLEFT",panel,"TOPLEFT",385,-390)
+minQuantityCheckbox:SetPoint("TOPLEFT",panel,"TOPLEFT",385,-420)
 minQuantityCheckbox:SetChecked(DB.autoMinQuantity2)
 local minQuantityLabel=minQuantityCheckbox:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 minQuantityLabel:SetPoint("LEFT",minQuantityCheckbox,"RIGHT",2,0)
@@ -709,7 +779,7 @@ minQuantityCheckbox:SetScript("OnClick",function(self)
 end)
 -- 整体音效音量：调节游戏 Sound_SFXVolume，会影响游戏内其他音效；设置按角色保存。
 local soundLabel=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-soundLabel:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-420)
+soundLabel:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-450)
 soundLabel:SetText("音效音量")
 soundLabel:SetTextColor(1,0.84,0.42)
 local soundSlider=CreateFrame("Slider","AHLS_SoundVolumeSlider",panel,"OptionsSliderTemplate")
@@ -737,8 +807,8 @@ soundSlider:SetScript("OnValueChanged",function(_,value)
 end)
 local bottomDivider=panel:CreateTexture(nil,"ARTWORK")
 bottomDivider:SetColorTexture(0.45,0.35,0.18,0.45)
-bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-451)
-bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-451)
+bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-481)
+bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-481)
 bottomDivider:SetHeight(1)
 
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
@@ -758,6 +828,10 @@ local function LoadDB(showMessage)
   if type(DB.items)~="table" then DB.items={} end
   DB.selectedItemID=tonumber(DB.selectedItemID)
   DB.autoMinQuantity2=DB.autoMinQuantity2==true
+  bruteMode=DB.bruteMode==true
+  local savedQty=tonumber(DB.bruteQuantity)
+  if savedQty==3 or savedQty==5 or savedQty==10 or savedQty==20 then bruteQuantity=savedQty end
+  if bruteModeButton then UpdateBruteControls() end
   local savedInterval=tonumber(DB.autoInterval)
   if savedInterval==0.3 or savedInterval==0.5 or savedInterval==1.0 then autoInterval=savedInterval end
   if minQuantityCheckbox then minQuantityCheckbox:SetChecked(DB.autoMinQuantity2) end
@@ -772,6 +846,7 @@ local function LoadDB(showMessage)
     SetPriceBoxes(0,0,0)
   end
   if state~="IDLE" then Reset("已重新获取清单，当前狙击流程已重置。") end
+  if bruteMode and autoSniping then autoSniping=false; UpdateAutoControls() end
   RefreshList()
   if showMessage then
     Say("已从 SavedVariables 重新获取清单："..#DB.items.." 项；当前选中："..(selected and tostring(selected.name or selected.itemID) or "无").."。")
@@ -882,8 +957,8 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if keyDelay then timing=timing.."；发现到按键 "..string.format("%.2f",keyDelay).." 秒" end
       if quoteDelay then timing=timing.."；购买请求到报价 "..string.format("%.2f",quoteDelay).." 秒" end
       timing=timing.."）"
-      local msg="报价不符，已放弃并重新搜索：搜索最低价 "..Money(old.listedUnitPrice).."/个 ×"..tostring(old.quantity)
-        ..timing.."，服务器报价 "..Money(unit).."/个（总价 "..Money(total)..")，最高限价 "..Money(old.cap).."。"
+      local msg=old.brute and ("暴力购买报价超过限价，已取消本次 "..tostring(old.quantity).." 个请求") or ("报价不符，已放弃并重新搜索：搜索最低价 "..Money(old.listedUnitPrice).."/个 ×"..tostring(old.quantity)
+        ..(old.brute and "；" or timing.."，").."服务器报价 "..Money(unit).."/个（总价 "..Money(total)..")，最高限价 "..Money(old.cap).."。"
       RefreshAfterPurchaseFailure(old.itemID,msg)
       return
     end
