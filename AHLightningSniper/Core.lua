@@ -306,18 +306,35 @@ end
 local function Buy()
   local selected=SelectedItem()
   if not selected then Reset("当前没有选中的狙击目标。","error"); return end
-  if not activeItemID or tonumber(activeItemID)~=tonumber(selected.itemID) then Say("当前结果不是选中目标的搜索结果，请重新搜索。"); return end
+  if not candidate or state~="READY" then
+    Reset("当前没有可用的低价候选，请重新搜索。","error")
+    return
+  end
+  if tonumber(candidate.itemID)~=tonumber(selected.itemID)
+    or tonumber(activeItemID)~=tonumber(selected.itemID) then
+    Reset("当前低价候选不是选中目标，已放弃购买。","error")
+    return
+  end
+  -- 使用搜索结果返回时记录的挂单，不再二次扫描/重新搜索。
+  -- READY 有效期由 OnUpdate 和此处双重保护，防止按键恰好落在过期边界。
+  if GetTime()-(tonumber(candidate.foundAt) or stateStarted)>1.5 then
+    if autoSniping then
+      Reset()
+    else
+      Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
+    end
+    return
+  end
   local cap=PriceCap(selected)
   if cap<=0 then Reset("请先为当前清单物品设置大于 0 的最高单价。","error"); return end
-  local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
-  local r,err=Cheapest(activeItemID,minQuantity)
-  if not r then Reset(err or "没有符合最低购买数量的挂单。"); return end
-  if r.unitPrice>=cap then Reset("最低单价 "..Money(r.unitPrice).." 不低于上限 "..Money(cap).."，本次放弃。","error"); return end
-  candidate={itemID=activeItemID,quantity=r.quantity,listedUnitPrice=r.unitPrice,cap=cap,itemName=selected.name}
+  if cap~=tonumber(candidate.cap) or tonumber(candidate.listedUnitPrice)>=cap then
+    Reset("最高限价已变化或候选价格不再符合条件，请重新搜索。","error")
+    return
+  end
   state,stateStarted="BUYING",GetTime()
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then Reset("发起购买报价失败："..tostring(e),"error"); return end
-  Say("已请求购买 "..ItemName(candidate.itemID).." ×"..candidate.quantity.."，正在核对服务器实际报价。")
+  Say("已请求整单购买 "..ItemName(candidate.itemID).." ×"..candidate.quantity.."，正在核对服务器实际报价。")
 end
 local function Hotkey()
   if not ahIsOpen then Say("收到右键操作，但拍卖行未打开。"); return end
@@ -768,8 +785,16 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           Say(tostring(selected.name or ItemName(id)).."｜当前最低价：暂无有效挂单｜数量：0")
         end
         if best and best.unitPrice<PriceCap(selected) then
-          state="READY"; stateStarted=GetTime()
-          local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，最高限价 "..Money(PriceCap(selected)).."。请右键发起购买。"
+          state,stateStarted="READY",GetTime()
+          candidate={
+            itemID=tonumber(id),
+            quantity=tonumber(best.quantity),
+            listedUnitPrice=tonumber(best.unitPrice),
+            cap=PriceCap(selected),
+            itemName=selected.name or ItemName(id),
+            foundAt=GetTime()
+          }
+          local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，整单数量 "..tostring(best.quantity).."，最高限价 "..Money(PriceCap(selected)).."。请立即右键购买。"
           Say(message)
           if PlaySound then
             local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
@@ -854,7 +879,14 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       SearchAuctionItem(selected.itemID,true)
     end
   end
-  if state~="IDLE" and stateStarted>0 and GetTime()-stateStarted>8 then
+  if state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
+    -- 候选过期只清除本地缓存，不额外发起搜索；自动模式按原间隔继续扫描。
+    if autoSniping then
+      Reset()
+    else
+      Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
+    end
+  elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>8 then
     if state=="BUYING" and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
     Reset("等待服务器响应超时，本次结束；自动搜索将在间隔后继续。","error")
   end
