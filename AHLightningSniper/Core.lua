@@ -6,7 +6,8 @@ local DB = AHLightningSniperAccountDB
 -- 恢复用户保存的整体音效音量（0-100）；未设置时不改动游戏原音量。
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
-local autoSniping, autoInterval, autoNextScanAt = false, 1.0, 0
+local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterval) or 1.0, 0
+if autoInterval~=0.3 and autoInterval~=0.5 and autoInterval~=1.0 then autoInterval=1.0 end
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
 local autoButton, intervalButton, minQuantityCheckbox
 DB.items = DB.items or {}
@@ -357,6 +358,7 @@ local function Buy()
     return
   end
   state,stateStarted="BUYING",GetTime()
+  candidate.buyStartedAt=stateStarted
   local failedItemID=candidate.itemID
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then RefreshAfterPurchaseFailure(failedItemID,"发起购买报价失败，旧候选已作废并刷新："..tostring(e)); return end
@@ -681,9 +683,13 @@ intervalButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 intervalButton:SetSize(105,27)
 intervalButton:SetPoint("LEFT",saveItem,"RIGHT",12,0)
 intervalButton:SetScript("OnClick",function()
-  autoInterval=(autoInterval==1.0) and 0.5 or 1.0
+  if autoInterval==0.3 then autoInterval=0.5
+  elseif autoInterval==0.5 then autoInterval=1.0
+  else autoInterval=0.3 end
+  DB.autoInterval=autoInterval
+  SaveDB()
   UpdateAutoControls()
-  Say("自动搜索间隔已设为 "..string.format("%.1f",autoInterval).." 秒。实际搜索仍受服务器响应和接口节流限制。")
+  Say("自动搜索间隔已设为 "..string.format("%.1f",autoInterval).." 秒。")
 end)
 intervalButton:Show()
 UpdateAutoControls()
@@ -751,6 +757,8 @@ local function LoadDB(showMessage)
   if type(DB.items)~="table" then DB.items={} end
   DB.selectedItemID=tonumber(DB.selectedItemID)
   DB.autoMinQuantity2=DB.autoMinQuantity2==true
+  local savedInterval=tonumber(DB.autoInterval)
+  if savedInterval==0.3 or savedInterval==0.5 or savedInterval==1.0 then autoInterval=savedInterval end
   if minQuantityCheckbox then minQuantityCheckbox:SetChecked(DB.autoMinQuantity2) end
   local selected=SelectedItem()
   if selected then
@@ -812,14 +820,16 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         end
         if best and best.unitPrice<PriceCap(selected) then
           state,stateStarted="READY",GetTime()
+          local foundAt=GetTime()
           candidate={
             itemID=tonumber(id),
             quantity=tonumber(best.quantity),
             listedUnitPrice=tonumber(best.unitPrice),
             cap=PriceCap(selected),
             itemName=selected.name or ItemName(id),
-            foundAt=GetTime(),
+            foundAt=foundAt,
             searchStartedAt=searchStartedAt,
+            searchDuration=math.max(0,foundAt-searchStartedAt),
             searchSequence=searchSequence
           }
           local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，整单数量 "..tostring(best.quantity).."，最高限价 "..Money(PriceCap(selected)).."。请立即右键购买。"
@@ -857,10 +867,17 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if unit>=candidate.cap or total>=candidate.cap*candidate.quantity then
       -- 搜索结果与服务器报价不一致：先记录两边数据，再彻底丢弃旧候选并立即发起新搜索。
       local old=candidate
-      local age=math.max(0,GetTime()-(tonumber(old.foundAt) or GetTime()))
+      local now=GetTime()
+      local age=math.max(0,now-(tonumber(old.foundAt) or now))
+      local keyDelay=old.buyStartedAt and math.max(0,old.buyStartedAt-(tonumber(old.foundAt) or old.buyStartedAt)) or nil
+      local quoteDelay=old.buyStartedAt and math.max(0,now-old.buyStartedAt) or nil
       if C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
+      local timing="（发现 "..string.format("%.2f",age).." 秒前"
+      if keyDelay then timing=timing.."；发现到按键 "..string.format("%.2f",keyDelay).." 秒" end
+      if quoteDelay then timing=timing.."；购买请求到报价 "..string.format("%.2f",quoteDelay).." 秒" end
+      timing=timing.."）"
       local msg="报价不符，已放弃并重新搜索：搜索最低价 "..Money(old.listedUnitPrice).."/个 ×"..tostring(old.quantity)
-        .."（发现 "..string.format("%.2f",age).." 秒前），服务器报价 "..Money(unit).."/个（总价 "..Money(total)..")，最高限价 "..Money(old.cap).."。"
+        ..timing.."，服务器报价 "..Money(unit).."/个（总价 "..Money(total)..")，最高限价 "..Money(old.cap).."。
       RefreshAfterPurchaseFailure(old.itemID,msg)
       return
     end
