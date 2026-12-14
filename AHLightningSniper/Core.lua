@@ -31,7 +31,11 @@ local stateStarted, ahIsOpen, bindingActive = 0, false, false
 local bindingOwner = CreateFrame("Frame", "AHLightningSniperBindingOwner", UIParent)
 bindingOwner:Show()
 
-local function Say(s) if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. tostring(s)) end end
+local function Say(s,kind)
+  if not DEFAULT_CHAT_FRAME then return end
+  local color=(kind=="error" and "|cffff3333") or (kind=="success" and "|cffffff00") or "|cffffffff"
+  DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. color .. tostring(s) .. "|r")
+end
 local function Cap()
   return math.max(0, math.floor((tonumber(DB.gold) or 0)*10000 + (tonumber(DB.silver) or 0)*100 + (tonumber(DB.copper) or 0)))
 end
@@ -77,10 +81,10 @@ local function ItemIcon(id)
   end
   return icon or "Interface\\Icons\\INV_Misc_QuestionMark"
 end
-local function Reset(msg)
+local function Reset(msg,kind)
   state,activeItemID,candidate,quote="IDLE",nil,nil,nil; stateStarted=0
   if autoSniping and ahIsOpen then autoNextScanAt=GetTime()+autoInterval end
-  if msg then Say(msg) end
+  if msg then Say(msg,kind) end
 end
 local function SelectedItem()
   local id=tonumber(DB.selectedItemID)
@@ -290,18 +294,18 @@ local function StartSearch()
 end
 local function Buy()
   local selected=SelectedItem()
-  if not selected then Reset("当前没有选中的狙击目标。"); return end
+  if not selected then Reset("当前没有选中的狙击目标。","error"); return end
   if not activeItemID or tonumber(activeItemID)~=tonumber(selected.itemID) then Say("当前结果不是选中目标的搜索结果，请重新搜索。"); return end
   local cap=PriceCap(selected)
-  if cap<=0 then Reset("请先为当前清单物品设置大于 0 的最高单价。"); return end
+  if cap<=0 then Reset("请先为当前清单物品设置大于 0 的最高单价。","error"); return end
   local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
   local r,err=Cheapest(activeItemID,minQuantity)
   if not r then Reset(err or "没有符合最低购买数量的挂单。"); return end
-  if r.unitPrice>=cap then Reset("最低单价 "..Money(r.unitPrice).." 不低于上限 "..Money(cap).."，本次放弃。"); return end
+  if r.unitPrice>=cap then Reset("最低单价 "..Money(r.unitPrice).." 不低于上限 "..Money(cap).."，本次放弃。","error"); return end
   candidate={itemID=activeItemID,quantity=r.quantity,listedUnitPrice=r.unitPrice,cap=cap,itemName=selected.name}
   state,stateStarted="BUYING",GetTime()
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
-  if not ok then Reset("发起购买报价失败："..tostring(e)); return end
+  if not ok then Reset("发起购买报价失败："..tostring(e),"error"); return end
   Say("已请求购买 "..ItemName(candidate.itemID).." ×"..candidate.quantity.."，正在核对服务器实际报价。")
 end
 local function Hotkey()
@@ -592,7 +596,7 @@ saveItem:SetScript("OnClick",function()
   RefreshList(); Say("已更新 "..tostring(item.name).." 的最高单价："..Money(PriceCap(item)))
 end)
 
--- 自动狙击控制：只自动搜索和报警，发现符合限价的挂单后暂停搜索，必须由玩家按空格确认购买。
+-- 自动购买：发现符合限价的挂单后立即请求购买，并在服务器报价阶段再次校验最高单价。
 local function UpdateAutoControls()
   if autoButton then autoButton:SetText(autoSniping and "停止自动狙击" or "自动狙击") end
   if intervalButton then intervalButton:SetText(string.format("间隔：%.1f秒",autoInterval)) end
@@ -611,7 +615,7 @@ local function StartAutoSniping()
   autoSniping=true
   autoNextScanAt=GetTime()
   UpdateAutoControls()
-  Say("自动狙击已启动："..tostring(selected.name or ItemName(selected.itemID)).."，每 "..string.format("%.1f",autoInterval).." 秒发起一次搜索；"..(DB.autoMinQuantity2 and "忽略数量为 1 的挂单；" or "").."发现低价后报警并暂停，按空格确认购买。")
+  Say("自动购买已启动："..tostring(selected.name or ItemName(selected.itemID)).."，每 "..string.format("%.1f",autoInterval).." 秒发起一次搜索；"..(DB.autoMinQuantity2 and "忽略数量为 1 的挂单；" or "").."发现符合条件的低价后立即尝试购买。")
 end
 autoButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 autoButton:SetSize(112,27)
@@ -677,7 +681,7 @@ bottomDivider:SetHeight(1)
 
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,12)
-hint:SetText("自动狙击：发现低价后报警并暂停；按空格确认购买。")
+hint:SetText("自动购买：发现符合限价的商品后立即尝试购买；服务器报价仍会再次校验。")
 hint:SetTextColor(0.88,0.86,0.80)
 
 -- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
@@ -730,7 +734,7 @@ end
 local ev={"AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 ADDON:SetScript("OnEvent",function(_,event,...)
-  if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("已自动读取狙击清单（"..#DB.items.." 项）。设置最高单价后，空格第一次搜索，结果返回后第二次尝试购买。")
+  if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("已自动读取狙击清单（"..#DB.items.." 项）。自动购买启动后会持续搜索并尝试购买符合条件的商品；手动模式仍可使用空格。")
   elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; autoSniping=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
     if state=="WAIT_RESULTS" then
@@ -754,8 +758,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           if best and best.unitPrice<PriceCap(selected) then
             state="READY"; stateStarted=GetTime()
             autoNextScanAt=0
-            local message="发现低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，最高限价 "..Money(PriceCap(selected)).."。按空格确认购买！"
+            local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，最高限价 "..Money(PriceCap(selected)).."。正在自动购买！"
             Say(message)
+            Buy()
             if PlaySound then
               local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
               pcall(PlaySound,sound,"SFX")
@@ -783,25 +788,25 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
-    if not unit or not total then Reset("服务器报价数据无效，本次放弃。"); return end
+    if not unit or not total then Reset("服务器报价数据无效，本次放弃。","error"); return end
     quote={unitPrice=unit,totalPrice=total}
     if unit>=candidate.cap or total>=candidate.cap*candidate.quantity then
       if C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
-      Reset("服务器实际报价 "..Money(unit).."/个，达到或超过上限 "..Money(candidate.cap).."，已放弃。"); return
+      Reset("服务器实际报价 "..Money(unit).."/个，达到或超过上限 "..Money(candidate.cap).."，已放弃。","error"); return
     end
     state,stateStarted="CONFIRMING",GetTime()
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
-    if not ok then Reset("确认购买失败："..tostring(e)); return end
+    if not ok then Reset("确认购买失败："..tostring(e),"error"); return end
     Say("报价符合上限："..Money(unit).."/个，正在确认成交。")
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
-    if state=="BUYING" then Reset("商品价格已不可用，未购买。") end
+    if state=="BUYING" then Reset("商品价格已不可用，未购买。","error") end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
     -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
       local id,qty=candidate.itemID,candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
-      Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。")
+      Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
       Reset()
     end
   elseif event=="COMMODITY_PURCHASED" then
@@ -814,7 +819,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       Reset()
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
-    if candidate then Reset("购买失败或商品已被抢先买走。本次结束，不会重试。") end
+    if candidate then Reset("购买失败或商品已被抢先买走。本次结束，稍后继续搜索。","error") end
   elseif event=="AUCTION_HOUSE_SHOW_ERROR" then
     if state~="IDLE" then Reset("拍卖行返回错误，本次结束。") end
   end
