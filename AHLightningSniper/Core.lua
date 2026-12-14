@@ -33,8 +33,19 @@ bindingOwner:Show()
 
 local function Say(s,kind)
   if not DEFAULT_CHAT_FRAME then return end
+  local message=tostring(s)
+  if not kind then
+    if message:find("购买成功",1,true) then
+      kind="success"
+    elseif message:find("失败",1,true) or message:find("错误",1,true)
+      or message:find("放弃",1,true) or message:find("超时",1,true)
+      or message:find("不可用",1,true) or message:find("未购买",1,true)
+      or message:find("无法",1,true) or message:find("无效",1,true) then
+      kind="error"
+    end
+  end
   local color=(kind=="error" and "|cffff3333") or (kind=="success" and "|cffffff00") or "|cffffffff"
-  DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. color .. tostring(s) .. "|r")
+  DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. color .. message .. "|r")
 end
 local function Cap()
   return math.max(0, math.floor((tonumber(DB.gold) or 0)*10000 + (tonumber(DB.silver) or 0)*100 + (tonumber(DB.copper) or 0)))
@@ -598,7 +609,7 @@ end)
 
 -- 自动购买：发现符合限价的挂单后立即请求购买，并在服务器报价阶段再次校验最高单价。
 local function UpdateAutoControls()
-  if autoButton then autoButton:SetText(autoSniping and "停止自动狙击" or "自动狙击") end
+  if autoButton then autoButton:SetText(autoSniping and "停止自动购买" or "自动购买") end
   if intervalButton then intervalButton:SetText(string.format("间隔：%.1f秒",autoInterval)) end
 end
 local function StopAutoSniping(message)
