@@ -878,7 +878,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if quoteDelay then timing=timing.."；购买请求到报价 "..string.format("%.2f",quoteDelay).." 秒" end
       timing=timing.."）"
       local msg="报价不符，已放弃并重新搜索：搜索最低价 "..Money(old.listedUnitPrice).."/个 ×"..tostring(old.quantity)
-        ..timing.."，服务器报价 "..Money(unit).."/个（总价 "..Money(total)..")，最高限价 "..Money(old.cap).."。
+        ..timing.."，服务器报价 "..Money(unit).."/个（总价 "..Money(total)..")，最高限价 "..Money(old.cap).."。"
       RefreshAfterPurchaseFailure(old.itemID,msg)
       return
     end
