@@ -92,9 +92,10 @@ local function ItemIcon(id)
   end
   return icon or "Interface\\Icons\\INV_Misc_QuestionMark"
 end
-local function Reset(msg,kind)
+local function Reset(msg,kind,immediateAutoScan)
   state,activeItemID,candidate,quote="IDLE",nil,nil,nil; stateStarted=0
-  if autoSniping and ahIsOpen then autoNextScanAt=GetTime()+autoInterval end
+  -- 普通扫描结束仍按设置间隔继续；购买失败/超时可立即恢复扫描。
+  if autoSniping and ahIsOpen then autoNextScanAt=GetTime()+(immediateAutoScan and 0 or autoInterval) end
   if msg then Say(msg,kind) end
 end
 local function SelectedItem()
@@ -835,7 +836,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not ok then Reset("确认购买失败："..tostring(e),"error"); return end
     Say("报价符合上限："..Money(unit).."/个，正在确认成交。")
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
-    if state=="BUYING" then Reset("商品价格已不可用，未购买。","error") end
+    if state=="BUYING" then Reset("商品价格已不可用，未购买，立即恢复搜索。","error",true) end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
     -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
@@ -855,7 +856,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       Reset()
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
-    if candidate then Reset("购买失败或商品已被抢先买走。本次结束，稍后继续搜索。","error") end
+    -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
+    if candidate and (state=="BUYING" or state=="CONFIRMING") then
+      Reset("购买失败或商品已被抢先买走，立即恢复搜索。","error",true)
+    end
   elseif event=="AUCTION_HOUSE_SHOW_ERROR" then
     if state~="IDLE" then Reset("拍卖行返回错误，本次结束。") end
   end
@@ -886,9 +890,9 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     else
       Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
     end
-  elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>8 then
+  elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>3 then
     if state=="BUYING" and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
-    Reset("等待服务器响应超时，本次结束；自动搜索将在间隔后继续。","error")
+    Reset("等待服务器响应超时，本次结束，立即恢复搜索。","error",true)
   end
 end)
 SLASH_AHLS1="/ahsniper"
