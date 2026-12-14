@@ -63,8 +63,9 @@ local function PriceCap(item)
   return math.max(0, math.floor((tonumber(item.gold) or 0)*10000 + (tonumber(item.silver) or 0)*100 + (tonumber(item.copper) or 0)))
 end
 -- 传统模式按可配置容忍比例放宽服务器实际平均单价；暴力模式仍使用原始最高限价。
-local function TraditionalQuoteLimit(cap)
-  return math.floor((tonumber(cap) or 0)*(1+autoTolerancePercent/100))
+local function TraditionalQuoteLimit(cap,percent)
+  percent=tonumber(percent) or autoTolerancePercent
+  return math.floor((tonumber(cap) or 0)*(1+percent/100))
 end
 local function SplitMoney(v)
   v=math.max(0,math.floor(tonumber(v) or 0))
@@ -996,7 +997,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     local quoteDelay=math.max(0,GetTime()-(tonumber(candidate.buyStartedAt) or GetTime()))
     quote={unitPrice=unit,totalPrice=total,responseTime=quoteDelay}
     local old=candidate
-    local quoteLimit=old.brute and tonumber(old.cap) or TraditionalQuoteLimit(old.cap)
+    local quoteLimit=old.brute and tonumber(old.cap) or TraditionalQuoteLimit(old.cap,old.tolerancePercent)
     local totalLimit=quoteLimit*old.quantity
     if unit>quoteLimit or total>totalLimit then
       if C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
