@@ -697,6 +697,7 @@ local function StopAutoSniping(message)
   if message then Say(message) end
 end
 local function StartAutoSniping()
+  if bruteMode then Say("请先关闭暴力模式，再启动自动搜索。","error"); return end
   local selected=SelectedItem()
   if not selected then Say("请先在狙击清单中选中一个目标。"); return end
   if PriceCap(selected)<=0 then Say("请先为当前目标设置大于 0 的最高单价。"); return end
@@ -813,7 +814,7 @@ bottomDivider:SetHeight(1)
 
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,12)
-hint:SetText("右键：搜索 / 购买低于最高限价的商品。自动搜索发现低价后，右键发起购买；服务器报价会再次校验。")
+hint:SetText("传统模式：右键搜索/购买；暴力模式：右键直接按预设数量请求购买，服务器报价仍按最高单价校验。")
 hint:SetTextColor(0.88,0.86,0.80)
 
 -- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
@@ -957,8 +958,13 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if keyDelay then timing=timing.."；发现到按键 "..string.format("%.2f",keyDelay).." 秒" end
       if quoteDelay then timing=timing.."；购买请求到报价 "..string.format("%.2f",quoteDelay).." 秒" end
       timing=timing.."）"
-      local msg=old.brute and ("暴力购买报价超过限价，已取消本次 "..tostring(old.quantity).." 个请求") or ("报价不符，已放弃并重新搜索：搜索最低价 "..Money(old.listedUnitPrice).."/个 ×"..tostring(old.quantity)
-        ..(old.brute and "；" or timing.."，").."服务器报价 "..Money(unit).."/个（总价 "..Money(total)..")，最高限价 "..Money(old.cap).."。"
+      local msg
+      if old.brute then
+        msg="暴力购买报价超过限价，已取消本次 "..tostring(old.quantity).." 个请求；服务器报价 "..Money(unit).."/个（总价 "..Money(total).."），最高限价 "..Money(old.cap).."。"
+      else
+        msg="报价不符，已放弃并重新搜索：搜索最低价 "..Money(old.listedUnitPrice).."/个 ×"..tostring(old.quantity)
+          ..timing.."，服务器报价 "..Money(unit).."/个（总价 "..Money(total).."），最高限价 "..Money(old.cap).."。"
+      end
       RefreshAfterPurchaseFailure(old.itemID,msg)
       return
     end
