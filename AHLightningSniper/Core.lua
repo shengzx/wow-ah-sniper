@@ -873,6 +873,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local quoteDelay=old.buyStartedAt and math.max(0,now-old.buyStartedAt) or nil
       if C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
       local timing="（发现 "..string.format("%.2f",age).." 秒前"
+      if tonumber(old.searchDuration) then timing=timing.."；搜索耗时 "..string.format("%.2f",old.searchDuration).." 秒" end
       if keyDelay then timing=timing.."；发现到按键 "..string.format("%.2f",keyDelay).." 秒" end
       if quoteDelay then timing=timing.."；购买请求到报价 "..string.format("%.2f",quoteDelay).." 秒" end
       timing=timing.."）"
