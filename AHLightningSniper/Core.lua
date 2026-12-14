@@ -210,22 +210,22 @@ local function NameFromSearchText(searchText,id)
   if name and name~="" then return name end
   return id and ItemName(id) or nil
 end
--- 记录商品搜索结果的内容指纹。报价不符后，若下一轮事件仍返回完全相同的缓存数据，
--- 则视为旧结果，不允许它重新生成可购买候选。
-local function CommodityResultsFingerprint(id)
+-- 报价不符后记录当时的最低单价。下一轮即使挂单数量/拍卖 ID 变化，
+-- 只要最低单价仍相同，就暂时视为同一条可疑低价，避免反复追逐旧缓存。
+local function CommodityLowestPrice(id,minQuantity)
   if not C_AuctionHouse or not C_AuctionHouse.GetNumCommoditySearchResults
     or not C_AuctionHouse.GetCommoditySearchResultInfo then return nil end
   local n=tonumber(C_AuctionHouse.GetNumCommoditySearchResults(id)) or 0
-  local parts={tostring(n)}
+  local lowest
   for i=1,n do
     local info=C_AuctionHouse.GetCommoditySearchResultInfo(id,i)
-    if info then
-      parts[#parts+1]=table.concat({tostring(info.unitPrice or "?"),tostring(info.quantity or "?"),tostring(info.auctionID or info.auctionId or "?"),tostring(info.containsOwnerItem==true)},":")
-    else
-      parts[#parts+1]="missing"
+    if info and tonumber(info.unitPrice) and tonumber(info.quantity) and info.quantity>0
+      and (not minQuantity or info.quantity>=minQuantity) and not info.containsOwnerItem then
+      local price=tonumber(info.unitPrice)
+      if not lowest or price<lowest then lowest=price end
     end
   end
-  return table.concat(parts,"|")
+  return lowest
 end
 local staleSearchFingerprint=nil
 local function Cheapest(id,minQuantity)
@@ -904,16 +904,16 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       activeItemID=tonumber(id)
       local selected=SelectedItem()
       if selected and tonumber(selected.itemID)==tonumber(id) then
-        local freshFingerprint=CommodityResultsFingerprint(id)
-        if staleSearchFingerprint and freshFingerprint==staleSearchFingerprint then
-          -- 同一物品 ID 的事件不代表结果是新的；内容与报价失败前完全一致时拒绝复用。
+        local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
+        local freshLowestPrice=CommodityLowestPrice(id,minQuantity)
+        if staleSearchFingerprint and freshLowestPrice==staleSearchFingerprint then
+          -- 数量、拍卖 ID 变化不代表最低价刷新；最低单价未变时不重复生成候选。
           Reset(nil,nil,false)
           if autoSniping then autoNextScanAt=GetTime()+autoInterval end
           return
         end
-        -- 结果内容发生变化，才解除旧缓存保护并继续生成候选。
+        -- 只有符合当前数量条件的最低单价发生变化，才解除旧价格保护。
         staleSearchFingerprint=nil
-        local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
         local best,why=Cheapest(id,minQuantity)
         if best and not autoSniping then
           Say(tostring(selected.name or ItemName(id)).."｜当前最低价："..Money(best.unitPrice).."/个｜数量："..tostring(best.quantity))
@@ -967,8 +967,8 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"服务器报价数据无效，旧候选已作废并刷新。"); return end
     quote={unitPrice=unit,totalPrice=total}
     if unit>=candidate.cap or total>=candidate.cap*candidate.quantity then
-      -- 先保存当前结果指纹；下一轮若仍返回这份缓存数据，必须拒绝生成新候选。
-      staleSearchFingerprint=CommodityResultsFingerprint(candidate.itemID)
+      -- 保存本次候选的最低单价；后续数量变化但最低价不变时仍拦截。
+      staleSearchFingerprint=tonumber(candidate.listedUnitPrice)
       local old=candidate
       local now=GetTime()
       local age=math.max(0,now-(tonumber(old.foundAt) or now))
