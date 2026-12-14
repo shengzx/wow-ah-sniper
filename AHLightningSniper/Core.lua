@@ -276,7 +276,7 @@ local function SearchAuctionHouseUI(itemID,itemName)
   Say("搜索文字已填入，但找不到 StartSearch 或可用搜索按钮；未能确认页面刷新。")
   return false
 end
-local function SearchAuctionItem(itemID,forSniping)
+local function SearchAuctionItem(itemID,forSniping,forceRefresh)
   local api=C_AuctionHouse
   if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
     Say("当前客户端没有可用的原生拍卖行搜索 API。"); return false
@@ -295,13 +295,32 @@ local function SearchAuctionItem(itemID,forSniping)
     state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
     stateStarted=searchStartedAt
   end
-  local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
+  -- 购买失败后优先使用专用刷新接口，要求拍卖行重新获取该商品的挂单结果。
+  local useRefresh=forceRefresh and type(api.RefreshCommoditySearchResults)=="function"
+  local ok,err
+  if useRefresh then
+    ok,err=pcall(api.RefreshCommoditySearchResults,itemID)
+  else
+    ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
+  end
   if not ok then
-    if forSniping then Reset("调用原生搜索 API 失败："..tostring(err))
-    else Say("调用原生拍卖行搜索失败："..tostring(err)) end
+    if forSniping then
+      Reset((useRefresh and "刷新商品搜索结果失败：" or "调用原生搜索 API 失败：")..tostring(err))
+    else
+      Say("调用原生拍卖行搜索失败："..tostring(err))
+    end
     return false
   end
   return true
+end
+-- 购买失败后立即作废所有旧购买数据；WAIT_RESULTS 阶段禁止再次购买，
+-- 只有拍卖行发出新结果更新事件后，才会重新生成 candidate。
+local function RefreshAfterPurchaseFailure(itemID,message)
+  itemID=tonumber(itemID)
+  Reset(message,"error",true)
+  if ahIsOpen and itemID then
+    SearchAuctionItem(itemID,true,true)
+  end
 end
 local function StartSearch()
   local selected=SelectedItem()
@@ -338,8 +357,9 @@ local function Buy()
     return
   end
   state,stateStarted="BUYING",GetTime()
+  local failedItemID=candidate.itemID
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
-  if not ok then Reset("发起购买报价失败："..tostring(e),"error"); return end
+  if not ok then RefreshAfterPurchaseFailure(failedItemID,"发起购买报价失败，旧候选已作废并刷新："..tostring(e)); return end
   Say("已请求整单购买 "..ItemName(candidate.itemID).." ×"..candidate.quantity.."，正在核对服务器实际报价。")
 end
 local function Hotkey()
@@ -832,7 +852,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
-    if not unit or not total then Reset("服务器报价数据无效，本次放弃。","error"); return end
+    if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"服务器报价数据无效，旧候选已作废并刷新。"); return end
     quote={unitPrice=unit,totalPrice=total}
     if unit>=candidate.cap or total>=candidate.cap*candidate.quantity then
       -- 搜索结果与服务器报价不一致：先记录两边数据，再彻底丢弃旧候选并立即发起新搜索。
@@ -841,19 +861,18 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
       local msg="报价不符，已放弃并重新搜索：搜索最低价 "..Money(old.listedUnitPrice).."/个 ×"..tostring(old.quantity)
         .."（发现 "..string.format("%.2f",age).." 秒前），服务器报价 "..Money(unit).."/个（总价 "..Money(total)..")，最高限价 "..Money(old.cap).."。"
-      Reset(msg,"error",true)
-      local selected=SelectedItem()
-      if ahIsOpen and selected and tonumber(selected.itemID)==tonumber(old.itemID) then
-        SearchAuctionItem(selected.itemID,true)
-      end
+      RefreshAfterPurchaseFailure(old.itemID,msg)
       return
     end
     state,stateStarted="CONFIRMING",GetTime()
+    local failedItemID=candidate.itemID
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
-    if not ok then Reset("确认购买失败："..tostring(e),"error"); return end
+    if not ok then RefreshAfterPurchaseFailure(failedItemID,"确认购买失败，旧候选已作废并刷新："..tostring(e)); return end
     Say("报价符合上限："..Money(unit).."/个，正在确认成交。")
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
-    if state=="BUYING" then Reset("商品价格已不可用，未购买，立即恢复搜索。","error",true) end
+    if state=="BUYING" and candidate then
+      RefreshAfterPurchaseFailure(candidate.itemID,"商品价格已不可用，旧候选已作废并刷新。")
+    end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
     -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
@@ -875,7 +894,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   elseif event=="COMMODITY_PURCHASE_FAILED" then
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
-      Reset("购买失败或商品已被抢先买走，立即恢复搜索。","error",true)
+      RefreshAfterPurchaseFailure(candidate.itemID,"购买失败或商品已被抢先买走，旧候选已作废并刷新。")
     end
   elseif event=="AUCTION_HOUSE_SHOW_ERROR" then
     if state~="IDLE" then Reset("拍卖行返回错误，本次结束。") end
@@ -909,7 +928,8 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     end
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>3 then
     if state=="BUYING" and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
-    Reset("等待服务器响应超时，本次结束，立即恢复搜索。","error",true)
+    local failedItemID=candidate and candidate.itemID
+    RefreshAfterPurchaseFailure(failedItemID,"等待服务器响应超时，旧候选已作废并刷新。")
   end
 end)
 SLASH_AHLS1="/ahsniper"
