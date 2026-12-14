@@ -210,24 +210,6 @@ local function NameFromSearchText(searchText,id)
   if name and name~="" then return name end
   return id and ItemName(id) or nil
 end
--- 报价不符后记录当时的最低单价。下一轮即使挂单数量/拍卖 ID 变化，
--- 只要最低单价仍相同，就暂时视为同一条可疑低价，避免反复追逐旧缓存。
-local function CommodityLowestPrice(id,minQuantity)
-  if not C_AuctionHouse or not C_AuctionHouse.GetNumCommoditySearchResults
-    or not C_AuctionHouse.GetCommoditySearchResultInfo then return nil end
-  local n=tonumber(C_AuctionHouse.GetNumCommoditySearchResults(id)) or 0
-  local lowest
-  for i=1,n do
-    local info=C_AuctionHouse.GetCommoditySearchResultInfo(id,i)
-    if info and tonumber(info.unitPrice) and tonumber(info.quantity) and info.quantity>0
-      and (not minQuantity or info.quantity>=minQuantity) and not info.containsOwnerItem then
-      local price=tonumber(info.unitPrice)
-      if not lowest or price<lowest then lowest=price end
-    end
-  end
-  return lowest
-end
-local staleSearchFingerprint=nil
 local function Cheapest(id,minQuantity)
   if not C_AuctionHouse or not C_AuctionHouse.GetNumCommoditySearchResults or not C_AuctionHouse.GetCommoditySearchResultInfo then return nil,"当前客户端缺少商品拍卖行查询接口。" end
   local n=C_AuctionHouse.GetNumCommoditySearchResults(id) or 0
@@ -905,15 +887,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local selected=SelectedItem()
       if selected and tonumber(selected.itemID)==tonumber(id) then
         local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
-        local freshLowestPrice=CommodityLowestPrice(id,minQuantity)
-        if staleSearchFingerprint and freshLowestPrice==staleSearchFingerprint then
-          -- 数量、拍卖 ID 变化不代表最低价刷新；最低单价未变时不重复生成候选。
-          Reset(nil,nil,false)
-          if autoSniping then autoNextScanAt=GetTime()+autoInterval end
-          return
-        end
-        -- 只有符合当前数量条件的最低单价发生变化，才解除旧价格保护。
-        staleSearchFingerprint=nil
+        -- 每一轮只处理本轮返回的搜索结果；不因上一轮报价失败而拦截相同最低价。
         local best,why=Cheapest(id,minQuantity)
         if best and not autoSniping then
           Say(tostring(selected.name or ItemName(id)).."｜当前最低价："..Money(best.unitPrice).."/个｜数量："..tostring(best.quantity))
@@ -967,25 +941,13 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"服务器报价数据无效，旧候选已作废并刷新。"); return end
     quote={unitPrice=unit,totalPrice=total}
     if unit>=candidate.cap or total>=candidate.cap*candidate.quantity then
-      -- 保存本次候选的最低单价；后续数量变化但最低价不变时仍拦截。
-      staleSearchFingerprint=tonumber(candidate.listedUnitPrice)
       local old=candidate
-      local now=GetTime()
-      local age=math.max(0,now-(tonumber(old.foundAt) or now))
-      local keyDelay=old.buyStartedAt and math.max(0,old.buyStartedAt-(tonumber(old.foundAt) or old.buyStartedAt)) or nil
-      local quoteDelay=old.buyStartedAt and math.max(0,now-old.buyStartedAt) or nil
       if C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
-      local timing="（发现 "..string.format("%.2f",age).." 秒前"
-      if tonumber(old.searchDuration) then timing=timing.."；搜索耗时 "..string.format("%.2f",old.searchDuration).." 秒" end
-      if keyDelay then timing=timing.."；发现到按键 "..string.format("%.2f",keyDelay).." 秒" end
-      if quoteDelay then timing=timing.."；购买请求到报价 "..string.format("%.2f",quoteDelay).." 秒" end
-      timing=timing.."）"
       local msg
       if old.brute then
         msg="暴力购买报价超过限价，已取消本次 "..tostring(old.quantity).." 个请求；服务器报价 "..Money(unit).."/个（总价 "..Money(total).."），最高限价 "..Money(old.cap).."。"
       else
-        msg="报价不符，已放弃并重新搜索：搜索最低价 "..Money(old.listedUnitPrice).."/个 ×"..tostring(old.quantity)
-          ..timing.."，服务器报价 "..Money(unit).."/个（总价 "..Money(total).."），最高限价 "..Money(old.cap).."。"
+        msg="服务器报价超过最高限价，已放弃本轮，立即开始下一轮搜索。"
       end
       RefreshAfterPurchaseFailure(old.itemID,msg)
       return
