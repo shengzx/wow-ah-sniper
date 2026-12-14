@@ -21,6 +21,8 @@ local function SaveDB()
 end
 local currentSearchItemID = nil
 local currentSearchItemName = nil
+-- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
+local searchSequence, searchStartedAt = 0, 0
 local lastSearchText = nil
 local searchPollElapsed = 0
 local searchPreviewText = nil
@@ -288,8 +290,10 @@ local function SearchAuctionItem(itemID,forSniping)
     return false
   end
   if forSniping then
+    searchSequence=searchSequence+1
+    searchStartedAt=GetTime()
     state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
-    stateStarted=GetTime()
+    stateStarted=searchStartedAt
   end
   local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
   if not ok then
@@ -312,7 +316,8 @@ local function Buy()
     return
   end
   if tonumber(candidate.itemID)~=tonumber(selected.itemID)
-    or tonumber(activeItemID)~=tonumber(selected.itemID) then
+    or tonumber(activeItemID)~=tonumber(selected.itemID)
+    or tonumber(candidate.searchSequence)~=tonumber(searchSequence) then
     Reset("当前低价候选不是选中目标，已放弃购买。","error")
     return
   end
@@ -793,7 +798,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             listedUnitPrice=tonumber(best.unitPrice),
             cap=PriceCap(selected),
             itemName=selected.name or ItemName(id),
-            foundAt=GetTime()
+            foundAt=GetTime(),
+            searchStartedAt=searchStartedAt,
+            searchSequence=searchSequence
           }
           local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，整单数量 "..tostring(best.quantity).."，最高限价 "..Money(PriceCap(selected)).."。请立即右键购买。"
           Say(message)
@@ -828,8 +835,18 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not unit or not total then Reset("服务器报价数据无效，本次放弃。","error"); return end
     quote={unitPrice=unit,totalPrice=total}
     if unit>=candidate.cap or total>=candidate.cap*candidate.quantity then
+      -- 搜索结果与服务器报价不一致：先记录两边数据，再彻底丢弃旧候选并立即发起新搜索。
+      local old=candidate
+      local age=math.max(0,GetTime()-(tonumber(old.foundAt) or GetTime()))
       if C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
-      Reset("服务器实际报价 "..Money(unit).."/个，达到或超过上限 "..Money(candidate.cap).."，已放弃。","error"); return
+      local msg="报价不符，已放弃并重新搜索：搜索最低价 "..Money(old.listedUnitPrice).."/个 ×"..tostring(old.quantity)
+        .."（发现 "..string.format("%.2f",age).." 秒前），服务器报价 "..Money(unit).."/个（总价 "..Money(total)..")，最高限价 "..Money(old.cap).."。"
+      Reset(msg,"error",true)
+      local selected=SelectedItem()
+      if ahIsOpen and selected and tonumber(selected.itemID)==tonumber(old.itemID) then
+        SearchAuctionItem(selected.itemID,true)
+      end
+      return
     end
     state,stateStarted="CONFIRMING",GetTime()
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
