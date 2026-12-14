@@ -299,18 +299,12 @@ local function SearchAuctionItem(itemID,forSniping,forceRefresh)
     state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
     stateStarted=searchStartedAt
   end
-  -- 狙击搜索统一请求刷新服务器商品结果，不复用客户端已有的搜索结果缓存。
-  -- forceRefresh 参数保留兼容旧调用；所有狙击扫描均优先走刷新接口。
-  local useRefresh=forSniping and type(api.RefreshCommoditySearchResults)=="function"
-  local ok,err
-  if useRefresh then
-    ok,err=pcall(api.RefreshCommoditySearchResults,itemID)
-  else
-    ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
-  end
+  -- 恢复传统原生搜索流程：RefreshCommoditySearchResults 在当前无限服客户端
+  -- 未能稳定触发本插件等待的结果事件，因此狙击搜索统一使用 SendSearchQuery。
+  local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
   if not ok then
     if forSniping then
-      Reset((useRefresh and "刷新商品搜索结果失败：" or "调用原生搜索 API 失败：")..tostring(err))
+      Reset("调用原生搜索 API 失败："..tostring(err))
     else
       Say("调用原生拍卖行搜索失败："..tostring(err))
     end
@@ -884,7 +878,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if state=="WAIT_RESULTS" and selected and resultItemID==tonumber(selected.itemID) then
       Reset("搜索结果属于单件物品，不属于当前版本支持的 Commodity 商品；本次只支持草药、矿石、布料等可堆叠商品。")
     end
-  elseif event=="COMMODITY_SEARCH_RESULTS_UPDATED" then
+  elseif event=="COMMODITY_SEARCH_RESULTS_UPDATED" or event=="COMMODITY_SEARCH_RESULTS_RECEIVED" then
     local id=...
     if id then currentSearchItemID=tonumber(id) end
     -- 只有本插件当前发起的搜索（WAIT_RESULTS）才处理结果，避免接管其他页面的搜索。
@@ -1022,8 +1016,8 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       SearchAuctionItem(selected.itemID,true)
     end
   end
-  if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>2.5 then
-    -- 搜索请求超时：丢弃本轮状态，避免一直等待或把后续无关事件当成本轮结果。
+  if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>4.0 then
+    -- 搜索请求等待 4 秒仍无结果时作废本轮，兼容服务器响应稍慢的情况。
     Reset("搜索结果等待超时，本轮已作废，准备重新搜索。","error",true)
   elseif state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
     -- 候选过期只清除本地缓存，不额外发起搜索；自动模式按原间隔继续扫描。
