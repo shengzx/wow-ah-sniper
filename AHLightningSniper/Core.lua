@@ -53,9 +53,6 @@ local function Say(s,kind)
   local color=(kind=="error" and "|cffff3333") or (kind=="success" and "|cffffff00") or "|cffffffff"
   DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. color .. message .. "|r")
 end
-local function Cap()
-  return math.max(0, math.floor((tonumber(DB.gold) or 0)*10000 + (tonumber(DB.silver) or 0)*100 + (tonumber(DB.copper) or 0)))
-end
 local function PriceCap(item)
   if not item then return 0 end
   return math.max(0, math.floor((tonumber(item.gold) or 0)*10000 + (tonumber(item.silver) or 0)*100 + (tonumber(item.copper) or 0)))
@@ -217,8 +214,14 @@ local function Cheapest(id,minQuantity)
   local best
   for i=1,n do
     local info=C_AuctionHouse.GetCommoditySearchResultInfo(id,i)
-    if info and tonumber(info.unitPrice) and tonumber(info.quantity) and info.quantity>0 and (not minQuantity or info.quantity>=minQuantity) and not info.containsOwnerItem then
-      if not best or info.unitPrice<best.unitPrice then best=info end
+    if info and not info.containsOwnerItem then
+      local unitPrice=tonumber(info.unitPrice)
+      local quantity=tonumber(info.quantity)
+      if unitPrice and quantity and quantity>0
+        and (not minQuantity or quantity>=minQuantity)
+        and (not best or unitPrice<best.unitPrice) then
+        best={unitPrice=unitPrice,quantity=quantity}
+      end
     end
   end
   if not best then return nil,"没有可购买的有效挂单。" end
@@ -280,7 +283,7 @@ local function SearchAuctionHouseUI(itemID,itemName)
   Say("搜索文字已填入，但找不到 StartSearch 或可用搜索按钮；未能确认页面刷新。")
   return false
 end
-local function SearchAuctionItem(itemID,forSniping,forceRefresh)
+local function SearchAuctionItem(itemID,forSniping)
   local api=C_AuctionHouse
   if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
     Say("当前客户端没有可用的原生拍卖行搜索 API。"); return false
@@ -320,16 +323,14 @@ local function RefreshAfterPurchaseFailure(itemID,message)
   Reset(message,"error",true)
   -- 暴力模式刻意不搜索：失败后等待下一次真实右键直接重试。
   if not wasBrute and ahIsOpen and itemID then
-    SearchAuctionItem(itemID,true,true)
+    SearchAuctionItem(itemID,true)
   end
 end
-local function StartSearch()
-  local selected=SelectedItem()
-  if not selected then Say("请先在狙击清单中选中一个目标；没有目标时右键不会搜索或购买。"); return end
+local function StartSearch(selected)
+  if not selected then return end
   SearchAuctionItem(selected.itemID,true)
 end
-local function Buy()
-  local selected=SelectedItem()
+local function Buy(selected)
   if not selected then Reset("当前没有选中的狙击目标。","error"); return end
   if not candidate or state~="READY" then
     Reset("当前没有可用的低价候选，请重新搜索。","error")
@@ -357,15 +358,18 @@ local function Buy()
     Reset("最高限价已变化或候选价格不再符合条件，请重新搜索。","error")
     return
   end
-  state,stateStarted="BUYING",GetTime()
-  candidate.buyStartedAt=stateStarted
+  local requestAt=GetTime()
+  local foundAt=tonumber(candidate.foundAt) or requestAt
+  local requestDelay=math.max(0,requestAt-foundAt)
+  state,stateStarted="BUYING",requestAt
+  candidate.buyStartedAt=requestAt
   local failedItemID=candidate.itemID
-  local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
+  local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
+  local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
   if not ok then RefreshAfterPurchaseFailure(failedItemID,"发起购买报价失败，旧候选已作废并刷新："..tostring(e)); return end
-  Say("已请求整单购买 "..ItemName(candidate.itemID).." ×"..candidate.quantity.."，正在核对服务器实际报价。")
+  Say("已请求整单购买 "..ItemName(requestItemID).." ×"..requestQuantity.."（发现至请求 "..string.format("%.2f",requestDelay).." 秒），正在核对服务器实际报价。")
 end
-local function StartBrutePurchase()
-  local selected=SelectedItem()
+local function StartBrutePurchase(selected)
   if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
   local cap=PriceCap(selected)
   if cap<=0 then Say("暴力模式：请先设置大于 0 的最高单价。","error"); return end
@@ -392,11 +396,12 @@ local function StartBrutePurchase()
 end
 local function Hotkey()
   if not ahIsOpen then Say("收到右键操作，但拍卖行未打开。"); return end
-  if not SelectedItem() then Say("狙击清单没有选中目标，右键不会执行搜索或购买。"); return end
+  local selected=SelectedItem()
+  if not selected then Say("狙击清单没有选中目标，右键不会执行搜索或购买。"); return end
   if state=="IDLE" then
-    if bruteMode then StartBrutePurchase() else StartSearch() end
+    if bruteMode then StartBrutePurchase(selected) else StartSearch(selected) end
   elseif state=="WAIT_RESULTS" then Say("搜索结果尚未返回，请稍候。")
-  elseif state=="READY" then Buy()
+  elseif state=="READY" then Buy(selected)
   elseif state=="BUYING" or state=="CONFIRMING" then
     -- 狙击过程中忽略重复右键，不重复请求购买。
     return
@@ -887,6 +892,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local selected=SelectedItem()
       if selected and tonumber(selected.itemID)==tonumber(id) then
         local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
+        local cap=PriceCap(selected)
         -- 每一轮只处理本轮返回的搜索结果；不因上一轮报价失败而拦截相同最低价。
         local best,why=Cheapest(id,minQuantity)
         if best and not autoSniping then
@@ -894,21 +900,21 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         elseif not best and not autoSniping then
           Say(tostring(selected.name or ItemName(id)).."｜当前最低价：暂无有效挂单｜数量：0")
         end
-        if best and best.unitPrice<PriceCap(selected) then
+        if best and cap>0 and best.unitPrice<cap then
           state,stateStarted="READY",GetTime()
           local foundAt=GetTime()
           candidate={
             itemID=tonumber(id),
             quantity=tonumber(best.quantity),
             listedUnitPrice=tonumber(best.unitPrice),
-            cap=PriceCap(selected),
+            cap=cap,
             itemName=selected.name or ItemName(id),
             foundAt=foundAt,
             searchStartedAt=searchStartedAt,
             searchDuration=math.max(0,foundAt-searchStartedAt),
             searchSequence=searchSequence
           }
-          local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，整单数量 "..tostring(best.quantity).."，最高限价 "..Money(PriceCap(selected)).."。请立即右键购买。"
+          local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，整单数量 "..tostring(best.quantity).."，最高限价 "..Money(cap).."。请立即右键购买。"
           Say(message)
           if PlaySound then
             local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
@@ -920,7 +926,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         else
           local reason
           if best then
-            reason="最低单价 "..Money(best.unitPrice).." 不低于最高限价 "..Money(PriceCap(selected)).."；没有符合条件的低价商品，下一次右键继续搜索。"
+            reason="最低单价 "..Money(best.unitPrice).." 不低于最高限价 "..Money(cap).."；没有符合条件的低价商品，下一次右键继续搜索。"
           else
             reason=(why or "没有有效挂单").."；没有符合条件的低价商品，下一次右键继续搜索。"
           end
@@ -939,7 +945,8 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
     if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"服务器报价数据无效，旧候选已作废并刷新。"); return end
-    quote={unitPrice=unit,totalPrice=total}
+    local quoteDelay=math.max(0,GetTime()-(tonumber(candidate.buyStartedAt) or GetTime()))
+    quote={unitPrice=unit,totalPrice=total,responseTime=quoteDelay}
     if unit>=candidate.cap or total>=candidate.cap*candidate.quantity then
       local old=candidate
       if C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
@@ -947,7 +954,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if old.brute then
         msg="暴力购买报价超过限价，已取消本次 "..tostring(old.quantity).." 个请求；服务器报价 "..Money(unit).."/个（总价 "..Money(total).."），最高限价 "..Money(old.cap).."。"
       else
-        msg="服务器报价超过最高限价，已放弃本轮，立即开始下一轮搜索。"
+        msg="服务器报价超过最高限价，已放弃本轮，立即开始下一轮搜索（服务器响应 "..string.format("%.2f",quoteDelay).." 秒）。"
       end
       RefreshAfterPurchaseFailure(old.itemID,msg)
       return
@@ -956,7 +963,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     local failedItemID=candidate.itemID
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
     if not ok then RefreshAfterPurchaseFailure(failedItemID,"确认购买失败，旧候选已作废并刷新："..tostring(e)); return end
-    Say("报价符合上限："..Money(unit).."/个，正在确认成交。")
+    Say("报价符合上限："..Money(unit).."/个（服务器响应 "..string.format("%.2f",quoteDelay).." 秒），正在确认成交。")
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if state=="BUYING" and candidate then
       RefreshAfterPurchaseFailure(candidate.itemID,"商品价格已不可用，旧候选已作废并刷新。")
