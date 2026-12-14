@@ -7,6 +7,7 @@ local DB = AHLightningSniperAccountDB
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local autoSniping, autoInterval, autoNextScanAt = false, 1.0, 0
+local autoBuyPending, autoBuyPendingItemID = false, nil
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
 local autoButton, intervalButton, minQuantityCheckbox
 DB.items = DB.items or {}
@@ -94,6 +95,7 @@ local function ItemIcon(id)
 end
 local function Reset(msg,kind)
   state,activeItemID,candidate,quote="IDLE",nil,nil,nil; stateStarted=0
+  autoBuyPending,autoBuyPendingItemID=false,nil
   if autoSniping and ahIsOpen then autoNextScanAt=GetTime()+autoInterval end
   if msg then Say(msg,kind) end
 end
@@ -771,7 +773,8 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             autoNextScanAt=0
             local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，最高限价 "..Money(PriceCap(selected)).."。正在自动购买！"
             Say(message)
-            Buy()
+            -- 搜索结果事件中不直接发起报价；延后到下一帧，等拍卖行完成结果更新。
+            autoBuyPending,autoBuyPendingItemID=true,tonumber(id)
             if PlaySound then
               local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
               pcall(PlaySound,sound,"SFX")
@@ -836,6 +839,14 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
 end)
 ADDON:SetScript("OnUpdate",function(_,elapsed)
+  if autoBuyPending then
+    local pendingID=autoBuyPendingItemID
+    autoBuyPending,autoBuyPendingItemID=false,nil
+    local selected=SelectedItem()
+    if autoSniping and ahIsOpen and state=="READY" and selected and tonumber(selected.itemID)==pendingID and tonumber(activeItemID)==pendingID then
+      Buy()
+    end
+  end
   searchPollElapsed=searchPollElapsed+(elapsed or 0)
   if searchPollElapsed>=0.20 then
     searchPollElapsed=0
