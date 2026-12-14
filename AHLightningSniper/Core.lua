@@ -9,10 +9,15 @@ local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterval) or 1.0, 0
 local bruteMode=DB.bruteMode==true
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
+local autoHarvestNumerator=tonumber(DB.autoHarvestNumerator) or 2
+local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 10
+if autoHarvestNumerator<1 or autoHarvestNumerator>4 or autoHarvestNumerator%1~=0 then autoHarvestNumerator=2 end
+if autoTolerancePercent<10 or autoTolerancePercent>100 or autoTolerancePercent%10~=0 then autoTolerancePercent=10 end
 if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity~=20 then bruteQuantity=3 end
 if autoInterval~=0.3 and autoInterval~=0.5 and autoInterval~=1.0 then autoInterval=1.0 end
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
 local autoButton, intervalButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButtons
+local harvestRatioButton, toleranceButton
 DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
 
@@ -57,10 +62,9 @@ local function PriceCap(item)
   if not item then return 0 end
   return math.max(0, math.floor((tonumber(item.gold) or 0)*10000 + (tonumber(item.silver) or 0)*100 + (tonumber(item.copper) or 0)))
 end
--- 传统模式允许服务器实际平均单价最多高于用户最高限价 10%。
--- 使用整数铜币计算，避免浮点边界误差；暴力模式仍使用原始最高限价。
+-- 传统模式按可配置容忍比例放宽服务器实际平均单价；暴力模式仍使用原始最高限价。
 local function TraditionalQuoteLimit(cap)
-  return math.floor((tonumber(cap) or 0)*1.10)
+  return math.floor((tonumber(cap) or 0)*(1+autoTolerancePercent/100))
 end
 local function SplitMoney(v)
   v=math.max(0,math.floor(tonumber(v) or 0))
@@ -372,7 +376,7 @@ local function Buy(selected)
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
   if not ok then RefreshAfterPurchaseFailure(failedItemID,"发起购买报价失败，旧候选已作废并刷新："..tostring(e)); return end
-  Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."（搜索可见 "..tostring(candidate.listedQuantity or requestQuantity).." 个，按约 50% 数量请求；发现至请求 "..string.format("%.2f",requestDelay).." 秒），正在核对服务器实际报价。")
+  Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."（搜索可见 "..tostring(candidate.listedQuantity or requestQuantity).." 个，按 "..tostring(candidate.harvestNumerator or autoHarvestNumerator).."/4 收割；发现至请求 "..string.format("%.2f",requestDelay).." 秒），正在核对服务器实际报价。")
 end
 local function StartBrutePurchase(selected)
   if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
@@ -428,7 +432,7 @@ local function Bind(on)
 end
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
-panel:SetSize(560,540)
+panel:SetSize(560,570)
 panel:SetFrameStrata("DIALOG")
 panel:SetClampedToScreen(true)
 panel:EnableMouse(true)
@@ -731,6 +735,33 @@ intervalButton:SetScript("OnClick",function()
 end)
 intervalButton:Show()
 UpdateAutoControls()
+-- 传统自动模式参数：收割比例与服务器报价容忍比例，均按账号保存。
+local function UpdateAutoPurchaseControls()
+  if harvestRatioButton then harvestRatioButton:SetText("收割比例："..autoHarvestNumerator.."/4") end
+  if toleranceButton then toleranceButton:SetText("报价容忍："..autoTolerancePercent.."%") end
+end
+harvestRatioButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+harvestRatioButton:SetSize(150,27)
+harvestRatioButton:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-420)
+harvestRatioButton:SetScript("OnClick",function()
+  autoHarvestNumerator=autoHarvestNumerator%4+1
+  DB.autoHarvestNumerator=autoHarvestNumerator
+  SaveDB()
+  UpdateAutoPurchaseControls()
+  Say("传统自动模式收割比例已设为 "..autoHarvestNumerator.."/4。")
+end)
+toleranceButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+toleranceButton:SetSize(165,27)
+toleranceButton:SetPoint("TOPLEFT",panel,"TOPLEFT",180,-420)
+toleranceButton:SetScript("OnClick",function()
+  autoTolerancePercent=autoTolerancePercent+10
+  if autoTolerancePercent>100 then autoTolerancePercent=10 end
+  DB.autoTolerancePercent=autoTolerancePercent
+  SaveDB()
+  UpdateAutoPurchaseControls()
+  Say("传统自动模式报价容忍比例已设为 "..autoTolerancePercent.."%；当前最高限价的允许上限为 "..Money(TraditionalQuoteLimit(PriceCap(SelectedItem()))).."。")
+end)
+UpdateAutoPurchaseControls()
 -- 暴力模式：右键直接按固定数量请求服务器报价，不执行搜索。
 bruteModeButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 bruteModeButton:SetSize(102,27)
@@ -784,7 +815,7 @@ minQuantityCheckbox:SetScript("OnClick",function(self)
 end)
 -- 整体音效音量：调节游戏 Sound_SFXVolume，会影响游戏内其他音效；设置按角色保存。
 local soundLabel=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-soundLabel:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-450)
+soundLabel:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-465)
 soundLabel:SetText("音效音量")
 soundLabel:SetTextColor(1,0.84,0.42)
 local soundSlider=CreateFrame("Slider","AHLS_SoundVolumeSlider",panel,"OptionsSliderTemplate")
@@ -812,8 +843,8 @@ soundSlider:SetScript("OnValueChanged",function(_,value)
 end)
 local bottomDivider=panel:CreateTexture(nil,"ARTWORK")
 bottomDivider:SetColorTexture(0.45,0.35,0.18,0.45)
-bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-481)
-bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-481)
+bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-495)
+bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-495)
 bottomDivider:SetHeight(1)
 
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
@@ -833,6 +864,11 @@ local function LoadDB(showMessage)
   if type(DB.items)~="table" then DB.items={} end
   DB.selectedItemID=tonumber(DB.selectedItemID)
   DB.autoMinQuantity2=DB.autoMinQuantity2==true
+  local savedHarvest=tonumber(DB.autoHarvestNumerator)
+  if savedHarvest and savedHarvest>=1 and savedHarvest<=4 and savedHarvest%1==0 then autoHarvestNumerator=savedHarvest else autoHarvestNumerator=2 end
+  local savedTolerance=tonumber(DB.autoTolerancePercent)
+  if savedTolerance and savedTolerance>=10 and savedTolerance<=100 and savedTolerance%10==0 then autoTolerancePercent=savedTolerance else autoTolerancePercent=10 end
+  UpdateAutoPurchaseControls()
   bruteMode=DB.bruteMode==true
   local savedQty=tonumber(DB.bruteQuantity)
   if savedQty==3 or savedQty==5 or savedQty==10 or savedQty==20 then bruteQuantity=savedQty end
@@ -909,7 +945,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           state,stateStarted="READY",GetTime()
           local foundAt=GetTime()
           local visibleQuantity=math.max(1,math.floor(tonumber(best.quantity) or 1))
-          local requestQuantity=math.max(1,math.floor(visibleQuantity*0.5))
+          local requestQuantity=math.max(1,math.floor(visibleQuantity*autoHarvestNumerator/4))
           candidate={
             itemID=tonumber(id),
             quantity=requestQuantity,
@@ -921,9 +957,11 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             searchStartedAt=searchStartedAt,
             searchDuration=math.max(0,foundAt-searchStartedAt),
             searchSequence=searchSequence,
-            searchResultEvent=event
+            searchResultEvent=event,
+            harvestNumerator=autoHarvestNumerator,
+            tolerancePercent=autoTolerancePercent
           }
-          local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（约 50%），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."。请立即右键购买。"
+          local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
           -- 候选和 READY 状态已先写入；提醒优先播放声音，再显示屏幕警告，最后发送聊天文字。
           if PlaySound then
             local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
@@ -977,7 +1015,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     local failedItemID=candidate.itemID
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
     if not ok then RefreshAfterPurchaseFailure(failedItemID,"确认购买失败，旧候选已作废并刷新："..tostring(e)); return end
-    Say("报价符合"..(candidate.brute and "最高限价" or "110%容忍上限").."："..Money(unit).."/个（整单 "..Money(total).."，允许上限 "..Money(quoteLimit).."/个；服务器响应 "..string.format("%.2f",quoteDelay).." 秒），正在确认成交。")
+    Say("报价符合"..(candidate.brute and "最高限价" or (tostring(old.tolerancePercent or autoTolerancePercent).."%容忍上限")).."："..Money(unit).."/个（整单 "..Money(total).."，允许上限 "..Money(quoteLimit).."/个；服务器响应 "..string.format("%.2f",quoteDelay).." 秒），正在确认成交。")
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if state=="BUYING" and candidate then
       RefreshAfterPurchaseFailure(candidate.itemID,"商品价格已不可用，旧候选已作废并刷新。")
