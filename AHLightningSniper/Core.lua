@@ -977,7 +977,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     local failedItemID=candidate.itemID
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
     if not ok then RefreshAfterPurchaseFailure(failedItemID,"确认购买失败，旧候选已作废并刷新："..tostring(e)); return end
-    Say("报价符合上限："..Money(unit).."/个（服务器响应 "..string.format("%.2f",quoteDelay).." 秒），正在确认成交。")
+    Say("报价符合"..(candidate.brute and "最高限价" or "110%容忍上限").."："..Money(unit).."/个（整单 "..Money(total).."，允许上限 "..Money(quoteLimit).."/个；服务器响应 "..string.format("%.2f",quoteDelay).." 秒），正在确认成交。")
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if state=="BUYING" and candidate then
       RefreshAfterPurchaseFailure(candidate.itemID,"商品价格已不可用，旧候选已作废并刷新。")
