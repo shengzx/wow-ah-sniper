@@ -626,7 +626,7 @@ local function StartAutoSniping()
   autoSniping=true
   autoNextScanAt=GetTime()
   UpdateAutoControls()
-  Say("自动搜索已启动："..tostring(selected.name or ItemName(selected.itemID)).."，每 "..string.format("%.1f",autoInterval).." 秒检查一次；发现低于最高限价的商品后，请右键发起购买。"..(DB.autoMinQuantity2 and "已忽略数量为 1 的挂单。" or ""))
+
 end
 autoButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 autoButton:SetSize(112,27)
@@ -642,7 +642,7 @@ intervalButton:SetScript("OnClick",function()
   UpdateAutoControls()
   Say("自动搜索间隔已设为 "..string.format("%.1f",autoInterval).." 秒。实际搜索仍受服务器响应和接口节流限制。")
 end)
-intervalButton:Hide()
+intervalButton:Show()
 UpdateAutoControls()
 minQuantityCheckbox=CreateFrame("CheckButton","AHLS_MinQuantityCheckbox",panel,"UICheckButtonTemplate")
 minQuantityCheckbox:SetSize(24,24)
@@ -746,7 +746,7 @@ end
 local ev={"AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 ADDON:SetScript("OnEvent",function(_,event,...)
-  if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("已自动读取狙击清单（"..#DB.items.." 项）。右键搜索；发现低于最高限价的商品后，再次右键发起购买。")
+  if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; autoSniping=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
     if state=="WAIT_RESULTS" then
@@ -762,9 +762,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if selected and tonumber(selected.itemID)==tonumber(id) then
         local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
         local best,why=Cheapest(id,minQuantity)
-        if best then
+        if best and not autoSniping then
           Say(tostring(selected.name or ItemName(id)).."｜当前最低价："..Money(best.unitPrice).."/个｜数量："..tostring(best.quantity))
-        else
+        elseif not best and not autoSniping then
           Say(tostring(selected.name or ItemName(id)).."｜当前最低价：暂无有效挂单｜数量：0")
         end
         if best and best.unitPrice<PriceCap(selected) then
@@ -785,7 +785,11 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           else
             reason=(why or "没有有效挂单").."；没有符合条件的低价商品，下一次右键继续搜索。"
           end
-          Reset(reason)
+          if autoSniping then
+            Reset()
+          else
+            Reset(reason)
+          end
         end
       else
         Reset("返回的搜索结果不是当前选中的狙击目标，本次不购买。")
