@@ -1013,7 +1013,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         local searchedPrice=tonumber(old.listedUnitPrice) or 0
         local searchDelay=tonumber(old.searchDuration) or 0
         if autoSniping then
-          msg="报价超限："..Money(unit).."/个（上限 "..Money(quoteLimit).."），已取消，继续搜索。"
+          msg="报价失败：服务器 "..Money(unit).."/个；搜索 "..string.format("%.2f",searchDelay).." 秒，购买 "..string.format("%.2f",quoteDelay).." 秒。已取消，继续搜索。"
         else
           msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消并立即重搜。"
         end
@@ -1028,7 +1028,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not autoSniping then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if state=="BUYING" and candidate then
-      RefreshAfterPurchaseFailure(candidate.itemID,autoSniping and "报价不可用，继续搜索。" or "商品价格已不可用，旧候选已作废并刷新。")
+      RefreshAfterPurchaseFailure(candidate.itemID,autoSniping and nil or "商品价格已不可用，旧候选已作废并刷新。")
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
     -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
@@ -1051,7 +1051,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   elseif event=="COMMODITY_PURCHASE_FAILED" then
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
-      RefreshAfterPurchaseFailure(candidate.itemID,autoSniping and "购买失败，继续搜索。" or "购买失败或商品已被抢先买走，旧候选已作废并刷新。")
+      RefreshAfterPurchaseFailure(candidate.itemID,autoSniping and nil or "购买失败或商品已被抢先买走，旧候选已作废并刷新。")
     end
   -- AUCTION_HOUSE_SHOW_ERROR 是通用界面事件，不用于重置狙击状态；搜索超时由 OnUpdate 处理。
   end
