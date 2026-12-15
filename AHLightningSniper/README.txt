@@ -1,4 +1,4 @@
-AH闪电狙击 v0.4.0
+马小慧拍卖狙击 v0.4.0
 
 目标客户端：WoW Forever / Interface 16001。
 
