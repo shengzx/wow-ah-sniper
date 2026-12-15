@@ -153,6 +153,9 @@ activationStatus:SetWidth(350)
 activationStatus:SetJustifyH("CENTER")
 activationStatus:SetText("")
 local function ShowActivationUI(message)
+  -- 激活窗口置于最高界面层，避免与稍后创建的狙击面板重叠。
+  activationFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+  activationFrame:SetFrameLevel(UIParent:GetFrameLevel()+100)
   activationFrame:Show()
   if message then activationStatus:SetText(message) end
   if _G.AHLightningSniperPanel then _G.AHLightningSniperPanel:Hide() end
@@ -580,6 +583,15 @@ local function Bind(on)
     bindingActive=false
   end
 end
+
+-- 双重保险：任何代码路径尝试显示狙击主面板时，都必须先通过授权检查。
+panel:HookScript("OnShow",function(self)
+  if not HasValidLicense() then
+    self:Hide()
+    Bind(false)
+    ShowActivationUI()
+  end
+end)
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
 panel:SetSize(560,570)
