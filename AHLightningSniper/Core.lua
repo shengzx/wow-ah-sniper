@@ -193,8 +193,6 @@ local function ActivateLicense()
     realmType=license.realmType,
     faction=license.faction,
     activatedAt=type(time)=="function" and time() or 0,
-    realmType=license.realmType or CurrentRealmType(),
-    gameModeRecordID=(C_GameRules and type(C_GameRules.GetCurrentGameModeRecordID)=="function") and select(2, pcall(C_GameRules.GetCurrentGameModeRecordID)) or nil,
   }
   SaveDB()
   activationStatus:SetText("|cff33ff66激活成功！|r")
