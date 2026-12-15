@@ -69,27 +69,50 @@ local LICENSE_CODES = {
   ["TJE3T5JSKVPDWPLBENCVWFQ97CZCAL2R"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
   ["DLG5CLXYP8YDYQ7U97WK6FB3F77Q28JT"] = { tier="universal" },
 }
--- 无限服服务器类型映射：需按实际服务器名称补全；未识别时拒绝专用码，不猜测。
-local REALM_TYPE_BY_NAME = {}
-
+-- 无限服规则集识别：实测 PVP=14、PVE=15。
+-- 不依赖已被无限服屏蔽的 GetRealmName / GetRealmID。
 local function CurrentRealmType()
-  local realm = type(GetRealmName)=="function" and GetRealmName() or nil
-  if not realm then return nil end
-  return REALM_TYPE_BY_NAME[realm] or REALM_TYPE_BY_NAME[string.lower(realm)]
+  local rules = C_GameRules
+  if type(rules) ~= "table" or type(rules.GetCurrentGameModeRecordID) ~= "function" then
+    return nil
+  end
+  local ok, recordID = pcall(rules.GetCurrentGameModeRecordID)
+  if not ok then return nil end
+  recordID = tonumber(recordID)
+  if recordID == 14 then return "PVP" end
+  if recordID == 15 then return "PVE" end
+  return nil
 end
 
+-- 无限服实测 UnitFactionGroup 返回 Horde / Alliance。
+local function CurrentFaction()
+  if type(UnitFactionGroup) ~= "function" then return nil end
+  local ok, faction = pcall(UnitFactionGroup, "player")
+  if not ok or type(faction) ~= "string" then return nil end
+  if faction == "Horde" or faction == "horde" then return "Horde" end
+  if faction == "Alliance" or faction == "alliance" then return "Alliance" end
+  return nil
+end
+
+-- 专用码只在激活时校验当前角色；激活记录保存在账号级数据库，成功后长期有效。
 local function LicensePermitsCurrentCharacter(license)
-  if type(license)~="table" then return false end
-  if license.tier=="universal" then return true end
-  local faction = type(UnitFactionGroup)=="function" and UnitFactionGroup("player") or nil
-  if license.faction and faction~=license.faction then return false end
-  local realmType=CurrentRealmType()
-  if not realmType or realmType~=license.realmType then return false end
+  if type(license) ~= "table" then return false end
+  if license.tier == "universal" then return true end
+  local faction = CurrentFaction()
+  if not faction or not license.faction or faction ~= license.faction then return false end
+  local realmType = CurrentRealmType()
+  if not realmType or realmType ~= license.realmType then return false end
   return true
 end
 
 local function HasValidLicense()
-  return LicensePermitsCurrentCharacter(DB.license)
+  local license = DB.license
+  if type(license) ~= "table" then return false end
+  return license.tier == "universal"
+    or license.tier == "pvp_horde"
+    or license.tier == "pvp_alliance"
+    or license.tier == "pve_horde"
+    or license.tier == "pve_alliance"
 end
 
 local activationFrame=CreateFrame("Frame","AHLightningSniperActivationFrame",UIParent)
@@ -146,7 +169,11 @@ local function ActivateLicense()
     return
   end
   if license.tier~="universal" then
-    local faction=type(UnitFactionGroup)=="function" and UnitFactionGroup("player") or nil
+    local faction=CurrentFaction()
+    if not faction then
+      activationStatus:SetText("|cffff3333无法识别当前阵营，请联系VX：show-zk310（马小会）|r")
+      return
+    end
     if faction~=license.faction then
       activationStatus:SetText("|cffff3333激活码与当前阵营不匹配|r")
       return
@@ -166,7 +193,8 @@ local function ActivateLicense()
     realmType=license.realmType,
     faction=license.faction,
     activatedAt=type(time)=="function" and time() or 0,
-    realm=type(GetRealmName)=="function" and GetRealmName() or "",
+    realmType=license.realmType or CurrentRealmType(),
+    gameModeRecordID=(C_GameRules and type(C_GameRules.GetCurrentGameModeRecordID)=="function") and select(2, pcall(C_GameRules.GetCurrentGameModeRecordID)) or nil,
   }
   SaveDB()
   activationStatus:SetText("|cff33ff66激活成功！|r")
