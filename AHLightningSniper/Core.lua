@@ -58,6 +58,127 @@ local function Say(s,kind)
   local color=(kind=="error" and "|cffff3333") or (kind=="success" and "|cffffff00") or "|cffffffff"
   DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. color .. message .. "|r")
 end
+
+-- 授权系统：激活码自生成日起 7 天内可使用；成功激活后账号级长期保存。
+local LICENSE_EXPIRES_AT = 1798070399 -- 2026-12-23 23:59:59 UTC
+local LICENSE_CODES = {
+  ["4FSHQGX4RMR7YZNCNHW2WXLPFP3L6NHL"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
+  ["C4G4SYB967HH8P8HFS2FPJJE2L7V9DU4"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
+  ["TWKQLVNBL995ZWNMK77CKCR4YLU9SS6E"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
+  ["TJE3T5JSKVPDWPLBENCVWFQ97CZCAL2R"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
+  ["DLG5CLXYP8YDYQ7U97WK6FB3F77Q28JT"] = { tier="universal" },
+}
+-- 无限服服务器类型映射：需按实际服务器名称补全；未识别时拒绝专用码，不猜测。
+local REALM_TYPE_BY_NAME = {}
+
+local function CurrentRealmType()
+  local realm = type(GetRealmName)=="function" and GetRealmName() or nil
+  if not realm then return nil end
+  return REALM_TYPE_BY_NAME[realm] or REALM_TYPE_BY_NAME[string.lower(realm)]
+end
+
+local function LicensePermitsCurrentCharacter(license)
+  if type(license)~="table" then return false end
+  if license.tier=="universal" then return true end
+  local faction = type(UnitFactionGroup)=="function" and UnitFactionGroup("player") or nil
+  if license.faction and faction~=license.faction then return false end
+  local realmType=CurrentRealmType()
+  if not realmType or realmType~=license.realmType then return false end
+  return true
+end
+
+local function HasValidLicense()
+  return LicensePermitsCurrentCharacter(DB.license)
+end
+
+local activationFrame=CreateFrame("Frame","AHLightningSniperActivationFrame",UIParent)
+activationFrame:SetSize(390,190)
+activationFrame:SetPoint("CENTER",UIParent,"CENTER",0,0)
+activationFrame:SetFrameStrata("DIALOG")
+activationFrame:SetClampedToScreen(true)
+activationFrame:EnableMouse(true)
+activationFrame:Hide()
+if activationFrame.SetBackdrop then
+  activationFrame:SetBackdrop({
+    bgFile="Interface\\Tooltips\\UI-Tooltip-Background",
+    edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",
+    tile=true,tileSize=16,edgeSize=16,
+    insets={left=4,right=4,top=4,bottom=4}
+  })
+  activationFrame:SetBackdropColor(0.008,0.006,0.003,1)
+  activationFrame:SetBackdropBorderColor(0.78,0.58,0.20,1)
+end
+local activationTitle=activationFrame:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
+activationTitle:SetPoint("TOP",activationFrame,"TOP",0,-24)
+activationTitle:SetText("|cffffd45c马小慧拍卖狙击｜激活|r")
+local activationInput=CreateFrame("EditBox","AHLightningSniperActivationInput",activationFrame,"InputBoxTemplate")
+activationInput:SetSize(300,32)
+activationInput:SetPoint("TOP",activationFrame,"TOP",0,-66)
+activationInput:SetAutoFocus(false)
+activationInput:SetMaxLetters(40)
+activationInput:SetFontObject(GameFontHighlightLarge)
+activationInput:SetJustifyH("CENTER")
+activationInput:SetTextInsets(8,8,0,0)
+local activationButton=CreateFrame("Button",nil,activationFrame,"UIPanelButtonTemplate")
+activationButton:SetSize(110,28)
+activationButton:SetPoint("TOP",activationInput,"BOTTOM",0,-12)
+activationButton:SetText("激活")
+local activationStatus=activationFrame:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+activationStatus:SetPoint("TOP",activationButton,"BOTTOM",0,-10)
+activationStatus:SetWidth(350)
+activationStatus:SetJustifyH("CENTER")
+activationStatus:SetText("")
+local function ShowActivationUI(message)
+  activationFrame:Show()
+  if message then activationStatus:SetText(message) end
+  if _G.AHLightningSniperPanel then _G.AHLightningSniperPanel:Hide() end
+end
+local function ActivateLicense()
+  local code=(activationInput:GetText() or ""):upper():gsub("[%s%-]","")
+  local license=LICENSE_CODES[code]
+  if not license then
+    activationStatus:SetText("|cffff3333激活码错误|r")
+    return
+  end
+  if type(time)~="function" or time()>LICENSE_EXPIRES_AT then
+    activationStatus:SetText("|cffff3333激活码已过期，请联系VX：show-zk310（马小会）|r")
+    return
+  end
+  if license.tier~="universal" then
+    local faction=type(UnitFactionGroup)=="function" and UnitFactionGroup("player") or nil
+    if faction~=license.faction then
+      activationStatus:SetText("|cffff3333激活码与当前阵营不匹配|r")
+      return
+    end
+    local realmType=CurrentRealmType()
+    if not realmType then
+      activationStatus:SetText("|cffff3333无法识别当前服务器类型，请联系VX：show-zk310（马小会）|r")
+      return
+    end
+    if realmType~=license.realmType then
+      activationStatus:SetText("|cffff3333激活码与当前服务器类型不匹配|r")
+      return
+    end
+  end
+  DB.license={
+    tier=license.tier,
+    realmType=license.realmType,
+    faction=license.faction,
+    activatedAt=type(time)=="function" and time() or 0,
+    realm=type(GetRealmName)=="function" and GetRealmName() or "",
+  }
+  SaveDB()
+  activationStatus:SetText("|cff33ff66激活成功！|r")
+  activationFrame:Hide()
+  if _G.AuctionHouseFrame and _G.AuctionHouseFrame.IsShown and _G.AuctionHouseFrame:IsShown() then
+    ahIsOpen=true
+    if LoadDB then LoadDB(false) end
+    if Refresh then Refresh() end
+  end
+end
+activationButton:SetScript("OnClick",ActivateLicense)
+activationInput:SetScript("OnEnterPressed",function(self) self:ClearFocus(); ActivateLicense() end)
+
 local function PriceCap(item)
   if not item then return 0 end
   return math.max(0, math.floor((tonumber(item.gold) or 0)*10000 + (tonumber(item.silver) or 0)*100 + (tonumber(item.copper) or 0)))
@@ -405,6 +526,7 @@ local function StartBrutePurchase(selected)
   Say("暴力模式：已直接请求购买 "..candidate.itemName.." ×"..candidate.quantity.."，不经过搜索，等待服务器报价。")
 end
 local function Hotkey()
+  if not HasValidLicense() then ShowActivationUI(); return end
   if not ahIsOpen then Say("收到右键操作，但拍卖行未打开。"); return end
   local selected=SelectedItem()
   if not selected then Say("狙击清单没有选中目标，右键不会执行搜索或购买。"); return end
@@ -823,7 +945,7 @@ hint:SetTextColor(0.88,0.86,0.80)
 
 -- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
 -- 拍卖行每次打开时自动读取 SavedVariables。
-local function LoadDB(showMessage)
+LoadDB=function(showMessage)
   local saved=AHLightningSniperAccountDB
   if type(saved)~="table" then
     Say("获取失败：全局 SavedVariables AHLightningSniperDB 不是有效数据表（当前类型："..type(saved).."）。")
@@ -877,12 +999,22 @@ local function Anchor()
   end
 end
 panel:SetScript("OnDragStop",function(self) self:StopMovingOrSizing(); self.userMoved=true end)
-local function Refresh()
+Refresh=function()
+  if not HasValidLicense() then ShowActivationUI(); panel:Hide(); Bind(false); return end
+  activationFrame:Hide()
   if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
 local ev={"AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 ADDON:SetScript("OnEvent",function(_,event,...)
+  if not HasValidLicense() then
+    if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
+    if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
+    ShowActivationUI()
+    panel:Hide()
+    Bind(false)
+    return
+  end
   if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; autoSniping=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
@@ -1025,6 +1157,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
 end)
 ADDON:SetScript("OnUpdate",function(_,elapsed)
+  if not HasValidLicense() then Bind(false); return end
   searchPollElapsed=searchPollElapsed+(elapsed or 0)
   if searchPollElapsed>=0.20 then
     searchPollElapsed=0
