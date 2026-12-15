@@ -584,14 +584,6 @@ local function Bind(on)
   end
 end
 
--- 双重保险：任何代码路径尝试显示狙击主面板时，都必须先通过授权检查。
-panel:HookScript("OnShow",function(self)
-  if not HasValidLicense() then
-    self:Hide()
-    Bind(false)
-    ShowActivationUI()
-  end
-end)
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
 panel:SetSize(560,570)
@@ -602,6 +594,15 @@ panel:SetMovable(true)
 panel:RegisterForDrag("LeftButton")
 panel:SetScript("OnDragStart",function(self) self:StartMoving() end)
 panel:Hide()
+-- 双重保险：任何代码路径尝试显示狙击主面板时，都必须先通过授权检查。
+panel:HookScript("OnShow",function(self)
+  if not HasValidLicense() then
+    self:Hide()
+    Bind(false)
+    ShowActivationUI()
+  end
+end)
+
 
 -- 显式铺满整个面板的底色纹理，避免客户端 SetBackdrop 不生效时只显示标题栏。
 local fullPanelBG=panel:CreateTexture(nil,"BACKGROUND")
