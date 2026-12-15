@@ -1,5 +1,5 @@
 local ADDON = CreateFrame("Frame")
-local PREFIX = "|cff33ccff[AH闪电狙击]|r "
+local PREFIX = "|cff33ccff[马小慧拍卖狙击]|r "
 -- 新版使用账号级 SavedVariables；首次升级时从旧角色级变量迁移数据。
 AHLightningSniperAccountDB = AHLightningSniperAccountDB or AHLightningSniperDB or {}
 local DB = AHLightningSniperAccountDB
@@ -10,9 +10,9 @@ local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterva
 local bruteMode=DB.bruteMode==true
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
 local autoHarvestNumerator=tonumber(DB.autoHarvestNumerator) or 2
-local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 10
+local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 0
 if autoHarvestNumerator<1 or autoHarvestNumerator>4 or autoHarvestNumerator%1~=0 then autoHarvestNumerator=2 end
-if autoTolerancePercent<10 or autoTolerancePercent>100 or autoTolerancePercent%10~=0 then autoTolerancePercent=10 end
+if autoTolerancePercent<0 or autoTolerancePercent>100 or autoTolerancePercent%10~=0 then autoTolerancePercent=0 end
 if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity~=20 then bruteQuantity=3 end
 if autoInterval~=0.3 and autoInterval~=0.5 and autoInterval~=1.0 then autoInterval=1.0 end
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
@@ -756,7 +756,7 @@ toleranceButton:SetSize(165,27)
 toleranceButton:SetPoint("TOPLEFT",panel,"TOPLEFT",180,-420)
 toleranceButton:SetScript("OnClick",function()
   autoTolerancePercent=autoTolerancePercent+10
-  if autoTolerancePercent>100 then autoTolerancePercent=10 end
+  if autoTolerancePercent>100 then autoTolerancePercent=0 end
   DB.autoTolerancePercent=autoTolerancePercent
   SaveDB()
   UpdateAutoPurchaseControls()
@@ -868,7 +868,7 @@ local function LoadDB(showMessage)
   local savedHarvest=tonumber(DB.autoHarvestNumerator)
   if savedHarvest and savedHarvest>=1 and savedHarvest<=4 and savedHarvest%1==0 then autoHarvestNumerator=savedHarvest else autoHarvestNumerator=2 end
   local savedTolerance=tonumber(DB.autoTolerancePercent)
-  if savedTolerance and savedTolerance>=10 and savedTolerance<=100 and savedTolerance%10==0 then autoTolerancePercent=savedTolerance else autoTolerancePercent=10 end
+  if savedTolerance and savedTolerance>=0 and savedTolerance<=100 and savedTolerance%10==0 then autoTolerancePercent=savedTolerance else autoTolerancePercent=0 end
   UpdateAutoPurchaseControls()
   bruteMode=DB.bruteMode==true
   local savedQty=tonumber(DB.bruteQuantity)
