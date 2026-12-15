@@ -28,6 +28,7 @@ local function SaveDB()
   DB.selectedItemID = tonumber(DB.selectedItemID)
   AHLightningSniperAccountDB = DB
 end
+local LoadDB, Refresh
 local currentSearchItemID = nil
 local currentSearchItemName = nil
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
