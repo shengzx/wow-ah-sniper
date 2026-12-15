@@ -1007,7 +1007,11 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       else
         local searchedPrice=tonumber(old.listedUnitPrice) or 0
         local searchDelay=tonumber(old.searchDuration) or 0
-        msg="报价超过容忍上限：第"..tostring(old.searchSequence or "?").."轮搜索最低 "..Money(searchedPrice).."/个；搜索可见 "..tostring(old.listedQuantity or old.quantity).." 个，本次请求 "..tostring(old.quantity).." 个；服务器实际平均报价 "..Money(unit).."/个（总价 "..Money(total).."），最高限价 "..Money(old.cap).."，允许上限 "..Money(quoteLimit).."；搜索耗时 "..string.format("%.2f",searchDelay).." 秒，报价响应 "..string.format("%.2f",quoteDelay).." 秒。已放弃旧结果，立即重搜。"
+        if autoSniping then
+          msg="报价超限："..Money(unit).."/个（上限 "..Money(quoteLimit).."），已取消，继续搜索。"
+        else
+          msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消并立即重搜。"
+        end
       end
       RefreshAfterPurchaseFailure(old.itemID,msg)
       return
@@ -1015,8 +1019,8 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     state,stateStarted="CONFIRMING",GetTime()
     local failedItemID=candidate.itemID
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
-    if not ok then RefreshAfterPurchaseFailure(failedItemID,"确认购买失败，旧候选已作废并刷新："..tostring(e)); return end
-    Say("报价符合"..(candidate.brute and "最高限价" or (tostring(old.tolerancePercent or autoTolerancePercent).."%容忍上限")).."："..Money(unit).."/个（整单 "..Money(total).."，允许上限 "..Money(quoteLimit).."/个；服务器响应 "..string.format("%.2f",quoteDelay).." 秒），正在确认成交。")
+    if not ok then RefreshAfterPurchaseFailure(failedItemID,autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e))); return end
+    if not autoSniping then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if state=="BUYING" and candidate then
       RefreshAfterPurchaseFailure(candidate.itemID,"商品价格已不可用，旧候选已作废并刷新。")
