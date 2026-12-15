@@ -376,8 +376,8 @@ local function Buy(selected)
   local failedItemID=candidate.itemID
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
-  if not ok then RefreshAfterPurchaseFailure(failedItemID,"发起购买报价失败，旧候选已作废并刷新："..tostring(e)); return end
-  Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."（搜索可见 "..tostring(candidate.listedQuantity or requestQuantity).." 个，按 "..tostring(candidate.harvestNumerator or autoHarvestNumerator).."/4 收割；发现至请求 "..string.format("%.2f",requestDelay).." 秒），正在核对服务器实际报价。")
+  if not ok then RefreshAfterPurchaseFailure(failedItemID,autoSniping and "购买请求失败，继续搜索。" or ("发起购买报价失败："..tostring(e))); return end
+  if not autoSniping then Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."，正在核对服务器报价。") end
 end
 local function StartBrutePurchase(selected)
   if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
@@ -962,7 +962,12 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             harvestNumerator=autoHarvestNumerator,
             tolerancePercent=autoTolerancePercent
           }
-          local message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
+          local message
+          if autoSniping then
+            message="低价："..tostring(selected.name or ItemName(id)).." "..Money(best.unitPrice).."/个；买 "..requestQuantity.."/"..visibleQuantity.." 个。右键购买。"
+          else
+            message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
+          end
           -- 候选和 READY 状态已先写入；提醒优先播放声音，再显示屏幕警告，最后发送聊天文字。
           if PlaySound then
             local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
@@ -1023,7 +1028,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not autoSniping then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if state=="BUYING" and candidate then
-      RefreshAfterPurchaseFailure(candidate.itemID,"商品价格已不可用，旧候选已作废并刷新。")
+      RefreshAfterPurchaseFailure(candidate.itemID,autoSniping and "报价不可用，继续搜索。" or "商品价格已不可用，旧候选已作废并刷新。")
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
     -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
@@ -1046,7 +1051,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   elseif event=="COMMODITY_PURCHASE_FAILED" then
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
-      RefreshAfterPurchaseFailure(candidate.itemID,"购买失败或商品已被抢先买走，旧候选已作废并刷新。")
+      RefreshAfterPurchaseFailure(candidate.itemID,autoSniping and "购买失败，继续搜索。" or "购买失败或商品已被抢先买走，旧候选已作废并刷新。")
     end
   -- AUCTION_HOUSE_SHOW_ERROR 是通用界面事件，不用于重置狙击状态；搜索超时由 OnUpdate 处理。
   end
@@ -1072,7 +1077,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   end
   if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>4.0 then
     -- 搜索请求等待 4 秒仍无结果时作废本轮，兼容服务器响应稍慢的情况。
-    Reset("搜索结果等待超时，本轮已作废，准备重新搜索。","error",true)
+    if autoSniping then Reset(nil,nil,true) else Reset("搜索超时，本轮作废，请重新搜索。","error",true) end
   elseif state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
     -- 候选过期只清除本地缓存，不额外发起搜索；自动模式按原间隔继续扫描。
     if autoSniping then
@@ -1083,7 +1088,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>3 then
     if state=="BUYING" and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
     local failedItemID=candidate and candidate.itemID
-    RefreshAfterPurchaseFailure(failedItemID,"等待服务器响应超时，旧候选已作废并刷新。")
+    RefreshAfterPurchaseFailure(failedItemID,autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。")
   end
 end)
 SLASH_AHLS1="/ahsniper"
