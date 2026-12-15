@@ -61,7 +61,7 @@ local function Say(s,kind)
 end
 
 -- 授权系统：激活码自生成日起 7 天内可使用；成功激活后账号级长期保存。
-local LICENSE_EXPIRES_AT = 1798070399 -- 2026-12-23 23:59:59 UTC
+local LICENSE_EXPIRES_AT = 1797981704 -- 2026-12-22 23:21:44 UTC (generated 2026-12-15 23:21:44 UTC)
 local LICENSE_CODES = {
   ["4FSHQGX4RMR7YZNCNHW2WXLPFP3L6NHL"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
   ["C4G4SYB967HH8P8HFS2FPJJE2L7V9DU4"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
