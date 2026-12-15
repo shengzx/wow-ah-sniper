@@ -1203,3 +1203,6 @@ SlashCmdList.AHLS=function(msg)
   if cmd=="reset" then Reset("已重置。"); return end
   Say("命令：/ahsniper status、/ahsniper reset")
 end
+
+-- 未激活时，登录后直接显示单输入框激活页。
+if not HasValidLicense() then ShowActivationUI() end
