@@ -663,7 +663,24 @@ title:SetPoint("TOPLEFT",titleBar,"TOPLEFT",12,-5)
 title:SetText("|cffffd45c马小慧拍卖行狙击枪|r")
 local notice=panel:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
 notice:SetPoint("BOTTOMLEFT",titleBar,"BOTTOMLEFT",12,5)
-notice:SetText("|cffffd45c未通过马小慧途径获取插件的用户，请联系小慧 VX：show-zk310，奖励 300 现金。|r")
+notice:SetText("|cffffd45c推广奖励：300元|r")
+
+-- 完整推广说明放在悬浮提示中，避免长文挤压标题栏导致界面变形。
+local noticeButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+noticeButton:SetSize(58,20)
+noticeButton:SetPoint("BOTTOMRIGHT",titleBar,"BOTTOMRIGHT",-10,3)
+noticeButton:SetText("详情")
+noticeButton:SetScript("OnClick",function(self)
+  if GameTooltip:IsShown() then
+    GameTooltip:Hide()
+    return
+  end
+  GameTooltip:SetOwner(self,"ANCHOR_BOTTOM")
+  GameTooltip:SetText("插件来源奖励",1,0.82,0.35)
+  GameTooltip:AddLine("未通过马小慧途径获取插件的用户，请联系小慧 VX：show-zk310，奖励 300 现金。",1,1,1,true)
+  GameTooltip:Show()
+end)
+noticeButton:SetScript("OnLeave",function() GameTooltip:Hide() end)
 
 local divider=panel:CreateTexture(nil,"ARTWORK")
 divider:SetColorTexture(0.72,0.53,0.20,0.65)
