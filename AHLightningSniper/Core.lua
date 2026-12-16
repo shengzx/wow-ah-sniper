@@ -3,6 +3,22 @@ local PREFIX = "|cff33ccff[马小慧拍卖狙击]|r "
 -- 新版使用账号级 SavedVariables；首次升级时从旧角色级变量迁移数据。
 AHLightningSniperAccountDB = AHLightningSniperAccountDB or AHLightningSniperDB or {}
 local DB = AHLightningSniperAccountDB
+
+-- 运行期间若其他插件副本/旧加载实例替换了全局 SavedVariables，
+-- 每次授权判断和保存前都重新绑定到当前账号级数据库，避免继续读取旧表。
+local function SyncAccountDB()
+  if type(AHLightningSniperAccountDB) == "table" and AHLightningSniperAccountDB ~= DB then
+    DB = AHLightningSniperAccountDB
+  elseif type(DB) == "table" and type(AHLightningSniperAccountDB) ~= "table" then
+    AHLightningSniperAccountDB = DB
+  end
+  if type(DB) ~= "table" then
+    DB = {}
+    AHLightningSniperAccountDB = DB
+  end
+  return DB
+end
+
 -- 恢复用户保存的整体音效音量（0-100）；未设置时不改动游戏原音量。
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
@@ -24,6 +40,7 @@ DB.selectedItemID = tonumber(DB.selectedItemID)
 -- 显式把运行中的数据库表重新绑定到 SavedVariables 名称。
 -- 游戏会在 /reload 或退出时自动序列化该全局表，无需手动调用保存 API。
 local function SaveDB()
+  SyncAccountDB()
   DB.items = DB.items or {}
   DB.selectedItemID = tonumber(DB.selectedItemID)
   AHLightningSniperAccountDB = DB
@@ -123,6 +140,7 @@ if type(DB.license) == "table" then
 end
 
 local function HasValidLicense()
+  SyncAccountDB()
   local licenses = DB.licenses
   if type(licenses) ~= "table" then return false end
 
