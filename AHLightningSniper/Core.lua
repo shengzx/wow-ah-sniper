@@ -164,7 +164,7 @@ local function ActivateLicense()
   local code=(activationInput:GetText() or ""):upper():gsub("[%s%-]","")
   local license=LICENSE_CODES[code]
   if not license then
-    activationStatus:SetText("|cffff3333激活码错误|r")
+    activationStatus:SetText("|cffff3333激活码错误，请联系马小慧 VX：show-zk310|r")
     return
   end
   if type(time)~="function" or time()>LICENSE_EXPIRES_AT then
@@ -626,18 +626,21 @@ end
 local titleBar=panel:CreateTexture(nil,"BACKGROUND")
 titleBar:SetPoint("TOPLEFT",panel,"TOPLEFT",7,-7)
 titleBar:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-7,-7)
-titleBar:SetHeight(30)
+titleBar:SetHeight(48)
 titleBar:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
 titleBar:SetVertexColor(0.22,0.15,0.045,0.95)
 
 local title=panel:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
-title:SetPoint("LEFT",titleBar,"LEFT",12,0)
+title:SetPoint("TOPLEFT",titleBar,"TOPLEFT",12,-5)
 title:SetText("|cffffd45c马小慧拍卖行狙击枪|r")
+local notice=panel:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
+notice:SetPoint("BOTTOMLEFT",titleBar,"BOTTOMLEFT",12,5)
+notice:SetText("|cffffd45c未通过马小慧途径获取插件的用户，请联系小慧 VX：show-zk310，奖励 300 现金。|r")
 
 local divider=panel:CreateTexture(nil,"ARTWORK")
 divider:SetColorTexture(0.72,0.53,0.20,0.65)
-divider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-43)
-divider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-43)
+divider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-61)
+divider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-61)
 divider:SetHeight(1)
 
 -- 物品名称使用独立的深色边框框体，和金币/银币/铜币输入框严格同排。
