@@ -1317,8 +1317,26 @@ SlashCmdList.AHLS=function(msg)
     local selected=SelectedItem()
     Say("清单项目："..#DB.items.."；当前目标："..(selected and selected.name or "无").."；最高单价："..Money(selected and PriceCap(selected) or 0).."；状态："..state); return
   end
+  if cmd=="license" then
+    local globalDB=AHLightningSniperAccountDB
+    local globalLicenses=type(globalDB)=="table" and globalDB.licenses or nil
+    local licenses=DB.licenses
+    local realmType=CurrentRealmType()
+    local faction=CurrentFaction()
+    local key=realmType and faction and (string.lower(realmType).."_"..string.lower(faction)) or "无法生成"
+    local license=type(licenses)=="table" and licenses[key] or nil
+    Say("授权诊断｜插件版本："..tostring(GetAddOnMetadata and GetAddOnMetadata("AHLightningSniper","Version") or "未知"))
+    Say("数据库引用一致："..tostring(DB==globalDB).."；全局数据库类型："..type(globalDB).."；运行数据库类型："..type(DB))
+    Say("当前规则集："..tostring(realmType).."；当前阵营："..tostring(faction).."；计算授权槽："..tostring(key))
+    Say("授权表类型："..type(licenses).."；全局授权表类型："..type(globalLicenses).."；目标授权记录："..type(license))
+    if type(license)=="table" then
+      Say("记录字段｜tier="..tostring(license.tier).."；realmType="..tostring(license.realmType).."；faction="..tostring(license.faction).."；activatedAt="..tostring(license.activatedAt))
+    end
+    Say("授权判断结果："..tostring(HasValidLicense()).."；启动检查等待中："..tostring(licenseCheckPending))
+    return
+  end
   if cmd=="reset" then Reset("已重置。"); return end
-  Say("命令：/ahsniper status、/ahsniper reset")
+  Say("命令：/ahsniper status、/ahsniper reset、/ahsniper license")
 end
 
 -- 激活窗口由 PLAYER_LOGIN / PLAYER_ENTERING_WORLD 的延迟授权检查统一控制。
