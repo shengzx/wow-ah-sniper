@@ -23,16 +23,16 @@ end
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterval) or 1.0, 0
-local bruteMode=false -- 授权版本暂时隐藏暴力模式入口，并强制关闭
+local bruteMode=DB.bruteMode==true
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
 local autoHarvestNumerator=tonumber(DB.autoHarvestNumerator) or 2
-local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 0
+local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 10
 if autoHarvestNumerator<1 or autoHarvestNumerator>4 or autoHarvestNumerator%1~=0 then autoHarvestNumerator=2 end
-if autoTolerancePercent<0 or autoTolerancePercent>100 or autoTolerancePercent%10~=0 then autoTolerancePercent=0 end
-if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity~=20 then bruteQuantity=3 end
+if autoTolerancePercent~=5 and autoTolerancePercent~=10 and autoTolerancePercent~=15 and autoTolerancePercent~=20 then autoTolerancePercent=10 end
+if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity~=20 and bruteQuantity~=50 and bruteQuantity~=100 and bruteQuantity~=200 then bruteQuantity=3 end
 if autoInterval~=0.3 and autoInterval~=0.5 and autoInterval~=1.0 then autoInterval=1.0 end
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
-local autoButton, intervalButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButtons
+local autoButton, intervalButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButton, bruteQuantityButtons
 local harvestRatioButton, toleranceButton
 DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
@@ -609,7 +609,7 @@ local function StartBrutePurchase(selected)
   if not C_AuctionHouse or type(C_AuctionHouse.StartCommoditiesPurchase)~="function" then
     Say("当前客户端没有可用的商品购买接口。","error"); return
   end
-  -- 不读取搜索结果，直接按预设数量请求服务器报价；真实右键硬件事件触发此调用。
+  -- 不读取搜索结果，直接按预设数量请求服务器报价；仅由暴力模式滚轮硬件事件触发。
   searchSequence=searchSequence+1
   activeItemID=tonumber(selected.itemID)
   candidate={
@@ -628,6 +628,7 @@ local function StartBrutePurchase(selected)
   Say("暴力模式：已直接请求购买 "..candidate.itemName.." ×"..candidate.quantity.."，不经过搜索，等待服务器报价。")
 end
 local function Hotkey()
+  if bruteMode then return end
   if not HasValidLicense() then ShowActivationUI(); return end
   if not ahIsOpen then Say("收到右键操作，但拍卖行未打开。"); return end
   local selected=SelectedItem()
@@ -643,16 +644,39 @@ local function Hotkey()
 end
 local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
 key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
+local function BruteWheelPurchase()
+  if not bruteMode or not ahIsOpen or not HasValidLicense() then return end
+  if state~="IDLE" then return end
+  StartBrutePurchase(SelectedItem())
+end
+local wheelUpButton=CreateFrame("Button","AHLightningSniperWheelUpButton",UIParent)
+wheelUpButton:SetSize(1,1); wheelUpButton:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-110,110)
+wheelUpButton:RegisterForClicks("AnyUp"); wheelUpButton:SetScript("OnClick",BruteWheelPurchase); wheelUpButton:Show()
+local wheelDownButton=CreateFrame("Button","AHLightningSniperWheelDownButton",UIParent)
+wheelDownButton:SetSize(1,1); wheelDownButton:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-120,120)
+wheelDownButton:RegisterForClicks("AnyUp"); wheelDownButton:SetScript("OnClick",BruteWheelPurchase); wheelDownButton:Show()
+local bindingBruteMode=nil
 local function Bind(on)
-  if type(SetOverrideBindingClick)~="function" or bindingActive==on then return end
+  if type(SetOverrideBindingClick)~="function" then return end
+  if bindingActive==on and (not on or bindingBruteMode==bruteMode) then return end
   if type(ClearOverrideBindings)=="function" then pcall(ClearOverrideBindings,bindingOwner) end
+  bindingActive=false
+  bindingBruteMode=nil
   if on then
     bindingOwner:Show()
-    local ok,err=pcall(SetOverrideBindingClick,bindingOwner,true,"BUTTON2","AHLightningSniperHotkeyButton","RightButton")
-    bindingActive=ok
-    if not ok then Say("鼠标右键绑定失败："..tostring(err)) end
-  else
-    bindingActive=false
+    local ok,err
+    if bruteMode then
+      ok,err=pcall(function()
+        SetOverrideBindingClick(bindingOwner,true,"MOUSEWHEELUP","AHLightningSniperWheelUpButton","LeftButton")
+        SetOverrideBindingClick(bindingOwner,true,"MOUSEWHEELDOWN","AHLightningSniperWheelDownButton","LeftButton")
+      end)
+      if not ok then Say("暴力模式滚轮绑定失败："..tostring(err)) end
+    else
+      ok,err=pcall(SetOverrideBindingClick,bindingOwner,true,"BUTTON2","AHLightningSniperHotkeyButton","RightButton")
+      if not ok then Say("鼠标右键绑定失败："..tostring(err)) end
+    end
+    bindingActive=ok and true or false
+    bindingBruteMode=bruteMode
   end
 end
 
@@ -996,20 +1020,52 @@ toleranceButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 toleranceButton:SetSize(165,27)
 toleranceButton:SetPoint("TOPLEFT",panel,"TOPLEFT",180,-420)
 toleranceButton:SetScript("OnClick",function()
-  autoTolerancePercent=autoTolerancePercent+10
-  if autoTolerancePercent>100 then autoTolerancePercent=0 end
+  if autoTolerancePercent==5 then autoTolerancePercent=10
+  elseif autoTolerancePercent==10 then autoTolerancePercent=15
+  elseif autoTolerancePercent==15 then autoTolerancePercent=20
+  else autoTolerancePercent=5 end
   DB.autoTolerancePercent=autoTolerancePercent
   SaveDB()
   UpdateAutoPurchaseControls()
   Say("传统自动模式报价容忍比例已设为 "..autoTolerancePercent.."%；当前最高限价的允许上限为 "..Money(TraditionalQuoteLimit(PriceCap(SelectedItem()))).."。")
 end)
 UpdateAutoPurchaseControls()
- -- 暴力模式入口暂时隐藏；保留底层代码供后续开发使用。
-bruteMode=false
-DB.bruteMode=false
-bruteModeButton=nil
+ -- 暴力模式：开启后滚轮上下各触发一次购买请求；关闭时滚轮不绑定、不产生操作。
 bruteQuantityButtons={}
-local function UpdateBruteControls() end
+local function UpdateBruteControls()
+  if bruteModeButton then bruteModeButton:SetText(bruteMode and "暴力模式：开启" or "暴力模式：关闭") end
+  if bruteQuantityButton then bruteQuantityButton:SetText("暴力数量："..bruteQuantity) end
+end
+bruteModeButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+bruteModeButton:SetSize(150,27)
+bruteModeButton:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-390)
+bruteModeButton:SetScript("OnClick",function()
+  bruteMode=not bruteMode
+  DB.bruteMode=bruteMode
+  if bruteMode and autoSniping then StopAutoSniping("已停止自动搜索，暴力模式已开启。") end
+  if state~="IDLE" then Reset("暴力模式切换，当前购买流程已重置。") end
+  SaveDB()
+  UpdateBruteControls()
+  Bind(ahIsOpen)
+  Say(bruteMode and "暴力模式已开启：滚轮向上/向下均触发一次购买请求。" or "暴力模式已关闭：滚轮操作无效，右键恢复普通狙击操作。")
+end)
+bruteQuantityButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+bruteQuantityButton:SetSize(165,27)
+bruteQuantityButton:SetPoint("LEFT",bruteModeButton,"RIGHT",10,0)
+bruteQuantityButton:SetScript("OnClick",function()
+  if bruteQuantity==3 then bruteQuantity=5
+  elseif bruteQuantity==5 then bruteQuantity=10
+  elseif bruteQuantity==10 then bruteQuantity=20
+  elseif bruteQuantity==20 then bruteQuantity=50
+  elseif bruteQuantity==50 then bruteQuantity=100
+  elseif bruteQuantity==100 then bruteQuantity=200
+  else bruteQuantity=3 end
+  DB.bruteQuantity=bruteQuantity
+  SaveDB()
+  UpdateBruteControls()
+  Say("暴力模式单次请求数量已设为 "..bruteQuantity.."。")
+end)
+UpdateBruteControls()
 minQuantityCheckbox=CreateFrame("CheckButton","AHLS_MinQuantityCheckbox",panel,"UICheckButtonTemplate")
 minQuantityCheckbox:SetSize(24,24)
 minQuantityCheckbox:SetPoint("TOPLEFT",panel,"TOPLEFT",385,-420)
@@ -1059,7 +1115,7 @@ bottomDivider:SetHeight(1)
 
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,12)
-hint:SetText("传统模式：右键搜索/购买；自动搜索发现低价后，右键确认购买。")
+hint:SetText("普通模式：右键搜索/购买；暴力模式：滚轮上下各触发一次购买请求（关闭时滚轮无效）。")
 hint:SetTextColor(0.88,0.86,0.80)
 
 -- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
@@ -1077,12 +1133,13 @@ LoadDB=function(showMessage)
   local savedHarvest=tonumber(DB.autoHarvestNumerator)
   if savedHarvest and savedHarvest>=1 and savedHarvest<=4 and savedHarvest%1==0 then autoHarvestNumerator=savedHarvest else autoHarvestNumerator=2 end
   local savedTolerance=tonumber(DB.autoTolerancePercent)
-  if savedTolerance and savedTolerance>=0 and savedTolerance<=100 and savedTolerance%10==0 then autoTolerancePercent=savedTolerance else autoTolerancePercent=0 end
+  if savedTolerance==5 or savedTolerance==10 or savedTolerance==15 or savedTolerance==20 then autoTolerancePercent=savedTolerance else autoTolerancePercent=10 end
   UpdateAutoPurchaseControls()
-  bruteMode=false
-  DB.bruteMode=false
+  bruteMode=DB.bruteMode==true
   local savedQty=tonumber(DB.bruteQuantity)
-  if savedQty==3 or savedQty==5 or savedQty==10 or savedQty==20 then bruteQuantity=savedQty end
+  if savedQty==3 or savedQty==5 or savedQty==10 or savedQty==20 or savedQty==50 or savedQty==100 or savedQty==200 then bruteQuantity=savedQty else bruteQuantity=3 end
+  UpdateBruteControls()
+  Bind(ahIsOpen)
   local savedInterval=tonumber(DB.autoInterval)
   if savedInterval==0.3 or savedInterval==0.5 or savedInterval==1.0 then autoInterval=savedInterval end
   if minQuantityCheckbox then minQuantityCheckbox:SetChecked(DB.autoMinQuantity2) end
