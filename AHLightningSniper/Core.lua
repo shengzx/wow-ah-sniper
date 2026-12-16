@@ -81,10 +81,34 @@ end
 local LICENSE_EXPIRES_AT = 1797981704 -- 2026-12-22 23:21:44 UTC (generated 2026-12-15 23:21:44 UTC)
 local LICENSE_CODES = {
   ["4FSHQGX4RMR7YZNCNHW2WXLPFP3L6NHL"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
+  ["T9X4ZRGY5UX5YKQHDNDA2PYWS63XLKZL"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
+  ["Q6NLSFQ8ZZ29WDN92T6NCYSSWQFXUXRL"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
+  ["ZSUKP4JJ6BMTV32SYGG6R96MZTSWDZ53"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
+  ["BWW8N7AXPAX8YVZAMP2FR27EVX3CK7W4"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
+
   ["C4G4SYB967HH8P8HFS2FPJJE2L7V9DU4"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
+  ["4DFLLYLA9CFR5ZU2CDVHNMN79JRVAWTT"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
+  ["6Z6KUG5PLXKJL688XU8F4XC5RR7BBY8F"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
+  ["T4GRGBFY6AEQCZZAZ69TVWH8YXBEB6JM"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
+  ["SES93X4HA3PSYTM6PFDF4GNVE5UTQG9S"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
+
   ["TWKQLVNBL995ZWNMK77CKCR4YLU9SS6E"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
+  ["UTFY3BJCAR58A4KGXD6NVWD94UJ3YUTN"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
+  ["36K8JUZJ4DHXBG9QJWZQ63NGSDAYS49K"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
+  ["U6YPPADUKXPH2ABPMB2MRESW8AYDGJ2H"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
+  ["TY6LTZCVJ63KWDMMY8W6KJ2SXJGQLJVX"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
+
   ["TJE3T5JSKVPDWPLBENCVWFQ97CZCAL2R"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
+  ["89PRUHM5997HK88BS2TNV9VZ6M57MH92"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
+  ["2G4E26H89ZLRX2T9V92SPQQV5N9SLARK"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
+  ["26V8YXVGAEV9GG7JG377UUP7VSL96P4Q"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
+  ["PMEUF5ZWQELBLGHKVN4XP3ELWV7B8D6D"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
+
   ["DLG5CLXYP8YDYQ7U97WK6FB3F77Q28JT"] = { tier="universal" },
+  ["5TXCQYT4T2EL63Q5LDAGR5NKHJZSSE7Q"] = { tier="universal" },
+  ["36K5WG8F5DHV5LY8BWMMKCKAA3UVB7M5"] = { tier="universal" },
+  ["QWP6UAYUSB2YLJXH55XWBK3FFT3HWYWK"] = { tier="universal" },
+  ["UBAWWA5R9H3QWXYKBDQXRTB8A5A8UXMM"] = { tier="universal" },
 }
 -- 无限服规则集识别：实测 PVP=14、PVE=15。
 -- 不依赖已被无限服屏蔽的 GetRealmName / GetRealmID。
