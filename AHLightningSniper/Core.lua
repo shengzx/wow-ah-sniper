@@ -1354,7 +1354,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local id,qty=candidate.itemID,candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
-      if not candidate.brute then Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success") end
+      Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
       Reset()
     end
   elseif event=="COMMODITY_PURCHASED" then
@@ -1363,7 +1363,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       qty=tonumber(qty) or candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
-      if not candidate.brute then Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。") end
+      Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
       Reset()
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
