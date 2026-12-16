@@ -1095,6 +1095,21 @@ end
 local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 ADDON:SetScript("OnEvent",function(_,event,...)
+  -- 登录/重载时，无限服规则集信息可能比插件事件稍晚就绪。
+  -- 先做一次延迟复核，避免启动瞬间识别不到 PVP/PVE 而误弹激活窗口。
+  if event=="PLAYER_LOGIN" or event=="PLAYER_ENTERING_WORLD" then
+    if HasValidLicense() then
+      activationFrame:Hide()
+    elseif C_Timer and type(C_Timer.After)=="function" then
+      C_Timer.After(2,function()
+        if HasValidLicense() then
+          activationFrame:Hide()
+        else
+          ShowActivationUI()
+        end
+      end)
+    end
+  end
   if not HasValidLicense() then
     if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
     if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
