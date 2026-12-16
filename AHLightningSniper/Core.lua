@@ -1094,21 +1094,36 @@ Refresh=function()
 end
 local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
+local licenseCheckPending = true
 ADDON:SetScript("OnEvent",function(_,event,...)
-  -- 登录/重载时，无限服规则集信息可能比插件事件稍晚就绪。
-  -- 先做一次延迟复核，避免启动瞬间识别不到 PVP/PVE 而误弹激活窗口。
+  -- 登录/重载后先等待无限服规则集与阵营信息就绪，再进行唯一一次启动授权判断。
+  -- 不能在延迟检查前执行旧的即时判断，否则会因 API 暂未就绪而误弹激活窗口。
   if event=="PLAYER_LOGIN" or event=="PLAYER_ENTERING_WORLD" then
-    if HasValidLicense() then
-      activationFrame:Hide()
-    elseif C_Timer and type(C_Timer.After)=="function" then
-      C_Timer.After(2,function()
-        if HasValidLicense() then
-          activationFrame:Hide()
-        else
-          ShowActivationUI()
-        end
-      end)
+    if licenseCheckPending then
+      if C_Timer and type(C_Timer.After)=="function" then
+        C_Timer.After(2,function()
+          licenseCheckPending=false
+          if HasValidLicense() then
+            activationFrame:Hide()
+            if ahIsOpen then Refresh() end
+          else
+            ShowActivationUI()
+            panel:Hide()
+            Bind(false)
+          end
+        end)
+      else
+        licenseCheckPending=false
+        if HasValidLicense() then activationFrame:Hide() else ShowActivationUI() end
+      end
     end
+    return
+  end
+  -- 启动授权检查尚未完成时，不让拍卖行事件触发旧的即时授权判断。
+  if licenseCheckPending then
+    if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
+    if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
+    return
   end
   if not HasValidLicense() then
     if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
@@ -1306,5 +1321,4 @@ SlashCmdList.AHLS=function(msg)
   Say("命令：/ahsniper status、/ahsniper reset")
 end
 
--- 未激活时，登录后直接显示单输入框激活页。
-if not HasValidLicense() then ShowActivationUI() end
+-- 激活窗口由 PLAYER_LOGIN / PLAYER_ENTERING_WORLD 的延迟授权检查统一控制。
