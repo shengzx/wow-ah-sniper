@@ -27,6 +27,7 @@ local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterval) or 1.0, 0
 local bruteMode=DB.bruteMode==true
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
+local bruteRequestCount=0
 local autoHarvestNumerator=tonumber(DB.autoHarvestNumerator) or 2
 local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 10
 if autoHarvestNumerator<1 or autoHarvestNumerator>4 or autoHarvestNumerator%1~=0 then autoHarvestNumerator=2 end
@@ -555,8 +556,16 @@ end
 local function RefreshAfterPurchaseFailure(itemID,message)
   itemID=tonumber(itemID)
   local wasBrute=candidate and candidate.brute
-  Reset(message,"error",true)
-  -- 暴力模式刻意不搜索：失败后等待下一次真实右键直接重试。
+  if wasBrute then
+    local currentPrice=quote and tonumber(quote.unitPrice)
+    local priceText=currentPrice and (Money(currentPrice).."/个") or "暂无报价"
+    local reason=message or "购买失败"
+    Reset(nil,nil,true)
+    Say("暴力失败 #" .. tostring(bruteRequestCount) .. "｜当前价：" .. priceText .. "｜" .. reason,"error")
+  else
+    Reset(message,"error",true)
+  end
+  -- 暴力模式不自动搜索：失败后等待下一次滚轮触发。
   if not wasBrute and ahIsOpen and itemID then
     SearchAuctionItem(itemID,true)
   end
@@ -622,12 +631,12 @@ local function StartBrutePurchase(selected)
   }
   quote=nil
   state,stateStarted="BUYING",GetTime()
+  bruteRequestCount=bruteRequestCount+1
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
-    Reset("暴力购买请求失败："..tostring(err),"error")
+    RefreshAfterPurchaseFailure(candidate.itemID,"请求失败")
     return
   end
-  Say("暴力模式：已直接请求购买 "..candidate.itemName.." ×"..candidate.quantity.."，不经过搜索，等待服务器报价。")
 end
 local function Hotkey()
   if bruteMode then return end
@@ -1043,6 +1052,7 @@ bruteModeButton:SetSize(150,27)
 bruteModeButton:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-390)
 bruteModeButton:SetScript("OnClick",function()
   bruteMode=not bruteMode
+  if bruteMode then bruteRequestCount=0 end
   DB.bruteMode=bruteMode
   if bruteMode and autoSniping then StopAutoSniping("已停止自动搜索，暴力模式已开启。") end
   if state~="IDLE" then Reset("暴力模式切换，当前购买流程已重置。") end
@@ -1306,7 +1316,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
-    if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"服务器报价数据无效，旧候选已作废并刷新。"); return end
+    if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"报价无效"); return end
     local quoteDelay=math.max(0,GetTime()-(tonumber(candidate.buyStartedAt) or GetTime()))
     quote={unitPrice=unit,totalPrice=total,responseTime=quoteDelay}
     local old=candidate
@@ -1316,7 +1326,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
       local msg
       if old.brute then
-        msg="暴力购买报价超过最高限价，已取消本次 "..tostring(old.quantity).." 个请求；服务器报价 "..Money(unit).."/个（总价 "..Money(total).."），最高限价 "..Money(old.cap).."。"
+        msg="报价超限"
       else
         local searchedPrice=tonumber(old.listedUnitPrice) or 0
         local searchDelay=tonumber(old.searchDuration) or 0
@@ -1332,11 +1342,11 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     state,stateStarted="CONFIRMING",GetTime()
     local failedItemID=candidate.itemID
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
-    if not ok then RefreshAfterPurchaseFailure(failedItemID,autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e))); return end
-    if not autoSniping then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
+    if not ok then RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
+    if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if state=="BUYING" and candidate then
-      RefreshAfterPurchaseFailure(candidate.itemID,autoSniping and nil or "商品价格已不可用，旧候选已作废并刷新。")
+      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废并刷新。"))
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
     -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
@@ -1344,7 +1354,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local id,qty=candidate.itemID,candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
-      Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
+      if not candidate.brute then Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success") end
       Reset()
     end
   elseif event=="COMMODITY_PURCHASED" then
@@ -1353,13 +1363,13 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       qty=tonumber(qty) or candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
-      Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。")
+      if not candidate.brute then Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。") end
       Reset()
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
-      RefreshAfterPurchaseFailure(candidate.itemID,autoSniping and nil or "购买失败或商品已被抢先买走，旧候选已作废并刷新。")
+      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "购买失败/已被抢先买走" or (autoSniping and nil or "购买失败或商品已被抢先买走，旧候选已作废并刷新。"))
     end
   -- AUCTION_HOUSE_SHOW_ERROR 是通用界面事件，不用于重置狙击状态；搜索超时由 OnUpdate 处理。
   end
@@ -1397,7 +1407,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>3 then
     if state=="BUYING" and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
     local failedItemID=candidate and candidate.itemID
-    RefreshAfterPurchaseFailure(failedItemID,autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。")
+    RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。"))
   end
 end)
 SLASH_AHLS1="/ahsniper"
