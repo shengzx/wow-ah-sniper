@@ -105,14 +105,40 @@ local function LicensePermitsCurrentCharacter(license)
   return true
 end
 
+-- 多环境授权分别保存：PVP部落、PVP联盟、PVE部落、PVE联盟互不覆盖。
+-- 兼容旧版本单条 DB.license：首次升级时迁移到对应授权槽位。
+DB.licenses = type(DB.licenses) == "table" and DB.licenses or {}
+if type(DB.license) == "table" then
+  local oldTier = DB.license.tier
+  if oldTier == "universal" or oldTier == "pvp_horde" or oldTier == "pvp_alliance"
+    or oldTier == "pve_horde" or oldTier == "pve_alliance" then
+    if type(DB.licenses[oldTier]) ~= "table" then
+      DB.licenses[oldTier] = DB.license
+    end
+  end
+  DB.license = nil
+  AHLightningSniperAccountDB = DB
+end
+
 local function HasValidLicense()
-  local license = DB.license
-  if type(license) ~= "table" then return false end
-  return license.tier == "universal"
-    or license.tier == "pvp_horde"
-    or license.tier == "pvp_alliance"
-    or license.tier == "pve_horde"
-    or license.tier == "pve_alliance"
+  local licenses = DB.licenses
+  if type(licenses) ~= "table" then return false end
+
+  -- 通用授权不限制规则集和阵营。
+  local universal = licenses.universal
+  if type(universal) == "table" and universal.tier == "universal" then
+    return true
+  end
+
+  local realmType = CurrentRealmType()
+  local faction = CurrentFaction()
+  if not realmType or not faction then return false end
+
+  local key = string.lower(realmType) .. "_" .. string.lower(faction)
+  local license = licenses[key]
+  return type(license) == "table"
+    and license.tier == key
+    and LicensePermitsCurrentCharacter(license)
 end
 
 local activationFrame=CreateFrame("Frame","AHLightningSniperActivationFrame",UIParent)
@@ -191,7 +217,9 @@ local function ActivateLicense()
       return
     end
   end
-  DB.license={
+  DB.licenses = type(DB.licenses) == "table" and DB.licenses or {}
+  -- 只写入当前授权槽位，不覆盖账号内其他规则集/阵营的授权。
+  DB.licenses[license.tier]={
     tier=license.tier,
     realmType=license.realmType,
     faction=license.faction,
