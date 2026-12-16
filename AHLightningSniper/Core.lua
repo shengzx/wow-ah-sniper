@@ -99,9 +99,11 @@ local function LicensePermitsCurrentCharacter(license)
   if type(license) ~= "table" then return false end
   if license.tier == "universal" then return true end
   local faction = CurrentFaction()
-  if not faction or not license.faction or faction ~= license.faction then return false end
+  if not faction or type(license.faction) ~= "string"
+    or string.lower(faction) ~= string.lower(license.faction) then return false end
   local realmType = CurrentRealmType()
-  if not realmType or realmType ~= license.realmType then return false end
+  if not realmType or type(license.realmType) ~= "string"
+    or string.upper(realmType) ~= string.upper(license.realmType) then return false end
   return true
 end
 
