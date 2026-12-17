@@ -3,20 +3,40 @@ local PREFIX = "|cff33ccff[马小慧拍卖狙击]|r "
 -- 新版使用账号级 SavedVariables；首次升级时从旧角色级变量迁移数据。
 AHLightningSniperAccountDB = AHLightningSniperAccountDB or AHLightningSniperDB or {}
 local DB = AHLightningSniperAccountDB
+-- 暴力模式默认关闭；用户主动开启后按账号级设置保存。
+if DB.bruteMode == nil then DB.bruteMode=false end
+DB.bruteModeTestBuild=nil
+
+-- 运行期间若其他插件副本/旧加载实例替换了全局 SavedVariables，
+-- 每次授权判断和保存前都重新绑定到当前账号级数据库，避免继续读取旧表。
+local function SyncAccountDB()
+  if type(AHLightningSniperAccountDB) == "table" and AHLightningSniperAccountDB ~= DB then
+    DB = AHLightningSniperAccountDB
+  elseif type(DB) == "table" and type(AHLightningSniperAccountDB) ~= "table" then
+    AHLightningSniperAccountDB = DB
+  end
+  if type(DB) ~= "table" then
+    DB = {}
+    AHLightningSniperAccountDB = DB
+  end
+  return DB
+end
+
 -- 恢复用户保存的整体音效音量（0-100）；未设置时不改动游戏原音量。
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterval) or 1.0, 0
 local bruteMode=DB.bruteMode==true
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
+local bruteRequestCount=0
 local autoHarvestNumerator=tonumber(DB.autoHarvestNumerator) or 2
-local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 0
+local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 10
 if autoHarvestNumerator<1 or autoHarvestNumerator>4 or autoHarvestNumerator%1~=0 then autoHarvestNumerator=2 end
-if autoTolerancePercent<0 or autoTolerancePercent>100 or autoTolerancePercent%10~=0 then autoTolerancePercent=0 end
-if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity~=20 then bruteQuantity=3 end
+if autoTolerancePercent~=1 and autoTolerancePercent~=5 and autoTolerancePercent~=10 and autoTolerancePercent~=15 and autoTolerancePercent~=20 then autoTolerancePercent=10 end
+if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity~=20 and bruteQuantity~=50 and bruteQuantity~=100 and bruteQuantity~=200 then bruteQuantity=3 end
 if autoInterval~=0.3 and autoInterval~=0.5 and autoInterval~=1.0 then autoInterval=1.0 end
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
-local autoButton, intervalButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButtons
+local autoButton, intervalButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButton, bruteQuantityButtons
 local harvestRatioButton, toleranceButton
 DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
@@ -24,10 +44,12 @@ DB.selectedItemID = tonumber(DB.selectedItemID)
 -- 显式把运行中的数据库表重新绑定到 SavedVariables 名称。
 -- 游戏会在 /reload 或退出时自动序列化该全局表，无需手动调用保存 API。
 local function SaveDB()
+  SyncAccountDB()
   DB.items = DB.items or {}
   DB.selectedItemID = tonumber(DB.selectedItemID)
   AHLightningSniperAccountDB = DB
 end
+local LoadDB, Refresh
 local currentSearchItemID = nil
 local currentSearchItemName = nil
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
@@ -58,6 +80,211 @@ local function Say(s,kind)
   local color=(kind=="error" and "|cffff3333") or (kind=="success" and "|cffffff00") or "|cffffffff"
   DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. color .. message .. "|r")
 end
+
+-- 授权系统：激活码自生成日起 7 天内可使用；成功激活后账号级长期保存。
+local LICENSE_EXPIRES_AT = 1797981704 -- 2026-12-22 23:21:44 UTC (generated 2026-12-15 23:21:44 UTC)
+local LICENSE_CODES = {
+  ["4FSHQGX4RMR7YZNCNHW2WXLPFP3L6NHL"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
+  ["T9X4ZRGY5UX5YKQHDNDA2PYWS63XLKZL"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
+  ["Q6NLSFQ8ZZ29WDN92T6NCYSSWQFXUXRL"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
+  ["ZSUKP4JJ6BMTV32SYGG6R96MZTSWDZ53"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
+  ["BWW8N7AXPAX8YVZAMP2FR27EVX3CK7W4"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
+
+  ["C4G4SYB967HH8P8HFS2FPJJE2L7V9DU4"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
+  ["4DFLLYLA9CFR5ZU2CDVHNMN79JRVAWTT"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
+  ["6Z6KUG5PLXKJL688XU8F4XC5RR7BBY8F"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
+  ["T4GRGBFY6AEQCZZAZ69TVWH8YXBEB6JM"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
+  ["SES93X4HA3PSYTM6PFDF4GNVE5UTQG9S"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
+
+  ["TWKQLVNBL995ZWNMK77CKCR4YLU9SS6E"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
+  ["UTFY3BJCAR58A4KGXD6NVWD94UJ3YUTN"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
+  ["36K8JUZJ4DHXBG9QJWZQ63NGSDAYS49K"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
+  ["U6YPPADUKXPH2ABPMB2MRESW8AYDGJ2H"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
+  ["TY6LTZCVJ63KWDMMY8W6KJ2SXJGQLJVX"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
+
+  ["TJE3T5JSKVPDWPLBENCVWFQ97CZCAL2R"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
+  ["89PRUHM5997HK88BS2TNV9VZ6M57MH92"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
+  ["2G4E26H89ZLRX2T9V92SPQQV5N9SLARK"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
+  ["26V8YXVGAEV9GG7JG377UUP7VSL96P4Q"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
+  ["PMEUF5ZWQELBLGHKVN4XP3ELWV7B8D6D"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
+
+  ["DLG5CLXYP8YDYQ7U97WK6FB3F77Q28JT"] = { tier="universal" },
+  ["5TXCQYT4T2EL63Q5LDAGR5NKHJZSSE7Q"] = { tier="universal" },
+  ["36K5WG8F5DHV5LY8BWMMKCKAA3UVB7M5"] = { tier="universal" },
+  ["QWP6UAYUSB2YLJXH55XWBK3FFT3HWYWK"] = { tier="universal" },
+  ["UBAWWA5R9H3QWXYKBDQXRTB8A5A8UXMM"] = { tier="universal" },
+}
+-- 无限服规则集识别：实测 PVP=14、PVE=15。
+-- 不依赖已被无限服屏蔽的 GetRealmName / GetRealmID。
+local function CurrentRealmType()
+  local rules = C_GameRules
+  if type(rules) ~= "table" or type(rules.GetCurrentGameModeRecordID) ~= "function" then
+    return nil
+  end
+  local ok, recordID = pcall(rules.GetCurrentGameModeRecordID)
+  if not ok then return nil end
+  recordID = tonumber(recordID)
+  if recordID == 14 then return "PVP" end
+  if recordID == 15 then return "PVE" end
+  return nil
+end
+
+-- 无限服实测 UnitFactionGroup 返回 Horde / Alliance。
+local function CurrentFaction()
+  if type(UnitFactionGroup) ~= "function" then return nil end
+  local ok, faction = pcall(UnitFactionGroup, "player")
+  if not ok or type(faction) ~= "string" then return nil end
+  if faction == "Horde" or faction == "horde" then return "Horde" end
+  if faction == "Alliance" or faction == "alliance" then return "Alliance" end
+  return nil
+end
+
+-- 专用码只在激活时校验当前角色；激活记录保存在账号级数据库，成功后长期有效。
+local function LicensePermitsCurrentCharacter(license)
+  if type(license) ~= "table" then return false end
+  if license.tier == "universal" then return true end
+  local faction = CurrentFaction()
+  if not faction or type(license.faction) ~= "string"
+    or string.lower(faction) ~= string.lower(license.faction) then return false end
+  local realmType = CurrentRealmType()
+  if not realmType or type(license.realmType) ~= "string"
+    or string.upper(realmType) ~= string.upper(license.realmType) then return false end
+  return true
+end
+
+-- 多环境授权分别保存：PVP部落、PVP联盟、PVE部落、PVE联盟互不覆盖。
+-- 兼容旧版本单条 DB.license：首次升级时迁移到对应授权槽位。
+DB.licenses = type(DB.licenses) == "table" and DB.licenses or {}
+if type(DB.license) == "table" then
+  local oldTier = DB.license.tier
+  if oldTier == "universal" or oldTier == "pvp_horde" or oldTier == "pvp_alliance"
+    or oldTier == "pve_horde" or oldTier == "pve_alliance" then
+    if type(DB.licenses[oldTier]) ~= "table" then
+      DB.licenses[oldTier] = DB.license
+    end
+  end
+  DB.license = nil
+  AHLightningSniperAccountDB = DB
+end
+
+local function HasValidLicense()
+  SyncAccountDB()
+  local licenses = DB.licenses
+  if type(licenses) ~= "table" then return false end
+
+  -- 通用授权不限制规则集和阵营。
+  local universal = licenses.universal
+  if type(universal) == "table" and universal.tier == "universal" then
+    return true
+  end
+
+  local realmType = CurrentRealmType()
+  local faction = CurrentFaction()
+  if not realmType or not faction then return false end
+
+  local key = string.lower(realmType) .. "_" .. string.lower(faction)
+  local license = licenses[key]
+  return type(license) == "table"
+    and license.tier == key
+    and LicensePermitsCurrentCharacter(license)
+end
+
+local activationFrame=CreateFrame("Frame","AHLightningSniperActivationFrame",UIParent)
+activationFrame:SetSize(390,190)
+activationFrame:SetPoint("CENTER",UIParent,"CENTER",0,0)
+activationFrame:SetFrameStrata("DIALOG")
+activationFrame:SetClampedToScreen(true)
+activationFrame:EnableMouse(true)
+activationFrame:Hide()
+if activationFrame.SetBackdrop then
+  activationFrame:SetBackdrop({
+    bgFile="Interface\\Tooltips\\UI-Tooltip-Background",
+    edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",
+    tile=true,tileSize=16,edgeSize=16,
+    insets={left=4,right=4,top=4,bottom=4}
+  })
+  activationFrame:SetBackdropColor(0.008,0.006,0.003,1)
+  activationFrame:SetBackdropBorderColor(0.78,0.58,0.20,1)
+end
+local activationTitle=activationFrame:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
+activationTitle:SetPoint("TOP",activationFrame,"TOP",0,-24)
+activationTitle:SetText("|cffffd45c马小慧拍卖狙击｜激活|r")
+local activationInput=CreateFrame("EditBox","AHLightningSniperActivationInput",activationFrame,"InputBoxTemplate")
+activationInput:SetSize(300,32)
+activationInput:SetPoint("TOP",activationFrame,"TOP",0,-66)
+activationInput:SetAutoFocus(false)
+activationInput:SetMaxLetters(40)
+activationInput:SetFontObject(GameFontHighlightLarge)
+activationInput:SetJustifyH("CENTER")
+activationInput:SetTextInsets(8,8,0,0)
+local activationButton=CreateFrame("Button",nil,activationFrame,"UIPanelButtonTemplate")
+activationButton:SetSize(110,28)
+activationButton:SetPoint("TOP",activationInput,"BOTTOM",0,-12)
+activationButton:SetText("激活")
+local activationStatus=activationFrame:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+activationStatus:SetPoint("TOP",activationButton,"BOTTOM",0,-10)
+activationStatus:SetWidth(350)
+activationStatus:SetJustifyH("CENTER")
+activationStatus:SetText("")
+local function ShowActivationUI(message)
+  -- 激活窗口置于最高界面层，避免与稍后创建的狙击面板重叠。
+  activationFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+  activationFrame:SetFrameLevel(UIParent:GetFrameLevel()+100)
+  activationFrame:Show()
+  if message then activationStatus:SetText(message) end
+  if _G.AHLightningSniperPanel then _G.AHLightningSniperPanel:Hide() end
+end
+local function ActivateLicense()
+  local code=(activationInput:GetText() or ""):upper():gsub("[%s%-]","")
+  local license=LICENSE_CODES[code]
+  if not license then
+    activationStatus:SetText("|cffff3333激活码错误，请联系马小慧 VX：show-zk310|r")
+    return
+  end
+  if type(time)~="function" or time()>LICENSE_EXPIRES_AT then
+    activationStatus:SetText("|cffff3333激活码已过期，请联系VX：show-zk310（马小会）|r")
+    return
+  end
+  if license.tier~="universal" then
+    local faction=CurrentFaction()
+    if not faction then
+      activationStatus:SetText("|cffff3333无法识别当前阵营，请联系VX：show-zk310（马小会）|r")
+      return
+    end
+    if faction~=license.faction then
+      activationStatus:SetText("|cffff3333激活码与当前阵营不匹配|r")
+      return
+    end
+    local realmType=CurrentRealmType()
+    if not realmType then
+      activationStatus:SetText("|cffff3333无法识别当前服务器类型，请联系VX：show-zk310（马小会）|r")
+      return
+    end
+    if realmType~=license.realmType then
+      activationStatus:SetText("|cffff3333激活码与当前服务器类型不匹配|r")
+      return
+    end
+  end
+  DB.licenses = type(DB.licenses) == "table" and DB.licenses or {}
+  -- 只写入当前授权槽位，不覆盖账号内其他规则集/阵营的授权。
+  DB.licenses[license.tier]={
+    tier=license.tier,
+    realmType=license.realmType,
+    faction=license.faction,
+    activatedAt=type(time)=="function" and time() or 0,
+  }
+  SaveDB()
+  activationStatus:SetText("|cff33ff66激活成功！|r")
+  activationFrame:Hide()
+  if _G.AuctionHouseFrame and _G.AuctionHouseFrame.IsShown and _G.AuctionHouseFrame:IsShown() then
+    ahIsOpen=true
+    if LoadDB then LoadDB(false) end
+    if Refresh then Refresh() end
+  end
+end
+activationButton:SetScript("OnClick",ActivateLicense)
+activationInput:SetScript("OnEnterPressed",function(self) self:ClearFocus(); ActivateLicense() end)
+
 local function PriceCap(item)
   if not item then return 0 end
   return math.max(0, math.floor((tonumber(item.gold) or 0)*10000 + (tonumber(item.silver) or 0)*100 + (tonumber(item.copper) or 0)))
@@ -330,8 +557,16 @@ end
 local function RefreshAfterPurchaseFailure(itemID,message)
   itemID=tonumber(itemID)
   local wasBrute=candidate and candidate.brute
-  Reset(message,"error",true)
-  -- 暴力模式刻意不搜索：失败后等待下一次真实右键直接重试。
+  if wasBrute then
+    local currentPrice=quote and tonumber(quote.unitPrice)
+    local priceText=currentPrice and (Money(currentPrice).."/个") or "暂无报价"
+    local reason=message or "购买失败"
+    Reset(nil,nil,true)
+    Say("暴力失败 #" .. tostring(bruteRequestCount) .. "｜当前价：" .. priceText .. "｜" .. reason,"error")
+  else
+    Reset(message,"error",true)
+  end
+  -- 暴力模式不自动搜索：失败后等待下一次滚轮触发。
   if not wasBrute and ahIsOpen and itemID then
     SearchAuctionItem(itemID,true)
   end
@@ -386,7 +621,7 @@ local function StartBrutePurchase(selected)
   if not C_AuctionHouse or type(C_AuctionHouse.StartCommoditiesPurchase)~="function" then
     Say("当前客户端没有可用的商品购买接口。","error"); return
   end
-  -- 不读取搜索结果，直接按预设数量请求服务器报价；真实右键硬件事件触发此调用。
+  -- 不读取搜索结果，直接按预设数量请求服务器报价；仅由暴力模式滚轮硬件事件触发。
   searchSequence=searchSequence+1
   activeItemID=tonumber(selected.itemID)
   candidate={
@@ -397,14 +632,16 @@ local function StartBrutePurchase(selected)
   }
   quote=nil
   state,stateStarted="BUYING",GetTime()
+  bruteRequestCount=bruteRequestCount+1
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
-    Reset("暴力购买请求失败："..tostring(err),"error")
+    RefreshAfterPurchaseFailure(candidate.itemID,"请求失败")
     return
   end
-  Say("暴力模式：已直接请求购买 "..candidate.itemName.." ×"..candidate.quantity.."，不经过搜索，等待服务器报价。")
 end
 local function Hotkey()
+  if bruteMode then return end
+  if not HasValidLicense() then ShowActivationUI(); return end
   if not ahIsOpen then Say("收到右键操作，但拍卖行未打开。"); return end
   local selected=SelectedItem()
   if not selected then Say("狙击清单没有选中目标，右键不会执行搜索或购买。"); return end
@@ -419,18 +656,42 @@ local function Hotkey()
 end
 local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
 key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
+local function BruteWheelPurchase()
+  if not bruteMode or not ahIsOpen or not HasValidLicense() then return end
+  if state~="IDLE" then return end
+  StartBrutePurchase(SelectedItem())
+end
+local wheelUpButton=CreateFrame("Button","AHLightningSniperWheelUpButton",UIParent)
+wheelUpButton:SetSize(1,1); wheelUpButton:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-110,110)
+wheelUpButton:RegisterForClicks("AnyUp"); wheelUpButton:SetScript("OnClick",BruteWheelPurchase); wheelUpButton:Show()
+local wheelDownButton=CreateFrame("Button","AHLightningSniperWheelDownButton",UIParent)
+wheelDownButton:SetSize(1,1); wheelDownButton:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-120,120)
+wheelDownButton:RegisterForClicks("AnyUp"); wheelDownButton:SetScript("OnClick",BruteWheelPurchase); wheelDownButton:Show()
+local bindingBruteMode=nil
 local function Bind(on)
-  if type(SetOverrideBindingClick)~="function" or bindingActive==on then return end
+  if type(SetOverrideBindingClick)~="function" then return end
+  if bindingActive==on and (not on or bindingBruteMode==bruteMode) then return end
   if type(ClearOverrideBindings)=="function" then pcall(ClearOverrideBindings,bindingOwner) end
+  bindingActive=false
+  bindingBruteMode=nil
   if on then
     bindingOwner:Show()
-    local ok,err=pcall(SetOverrideBindingClick,bindingOwner,true,"BUTTON2","AHLightningSniperHotkeyButton","RightButton")
-    bindingActive=ok
-    if not ok then Say("鼠标右键绑定失败："..tostring(err)) end
-  else
-    bindingActive=false
+    local ok,err
+    if bruteMode then
+      ok,err=pcall(function()
+        SetOverrideBindingClick(bindingOwner,true,"MOUSEWHEELUP","AHLightningSniperWheelUpButton","LeftButton")
+        SetOverrideBindingClick(bindingOwner,true,"MOUSEWHEELDOWN","AHLightningSniperWheelDownButton","LeftButton")
+      end)
+      if not ok then Say("暴力模式滚轮绑定失败："..tostring(err)) end
+    else
+      ok,err=pcall(SetOverrideBindingClick,bindingOwner,true,"BUTTON2","AHLightningSniperHotkeyButton","RightButton")
+      if not ok then Say("鼠标右键绑定失败："..tostring(err)) end
+    end
+    bindingActive=ok and true or false
+    bindingBruteMode=bruteMode
   end
 end
+
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
 panel:SetSize(560,570)
@@ -441,6 +702,15 @@ panel:SetMovable(true)
 panel:RegisterForDrag("LeftButton")
 panel:SetScript("OnDragStart",function(self) self:StartMoving() end)
 panel:Hide()
+-- 双重保险：任何代码路径尝试显示狙击主面板时，都必须先通过授权检查。
+panel:HookScript("OnShow",function(self)
+  if not HasValidLicense() then
+    self:Hide()
+    Bind(false)
+    ShowActivationUI()
+  end
+end)
+
 
 -- 显式铺满整个面板的底色纹理，避免客户端 SetBackdrop 不生效时只显示标题栏。
 local fullPanelBG=panel:CreateTexture(nil,"BACKGROUND")
@@ -464,24 +734,27 @@ end
 local titleBar=panel:CreateTexture(nil,"BACKGROUND")
 titleBar:SetPoint("TOPLEFT",panel,"TOPLEFT",7,-7)
 titleBar:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-7,-7)
-titleBar:SetHeight(30)
+titleBar:SetHeight(48)
 titleBar:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
 titleBar:SetVertexColor(0.22,0.15,0.045,0.95)
 
-local title=panel:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
-title:SetPoint("LEFT",titleBar,"LEFT",12,0)
-title:SetText("|cffffd45c马小慧拍卖行狙击枪|r")
+local title=panel:CreateFontString(nil,"OVERLAY","GameFontNormalHuge")
+title:SetPoint("CENTER",titleBar,"CENTER",0,0)
+title:SetJustifyH("CENTER")
+title:SetShadowColor(0,0,0,1)
+title:SetShadowOffset(1,-1)
+title:SetText("|cffffd45c马小慧拍卖行狙击枪|r  |cffd8c08aVX:show-zk310|r")
 
 local divider=panel:CreateTexture(nil,"ARTWORK")
 divider:SetColorTexture(0.72,0.53,0.20,0.65)
-divider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-43)
-divider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-43)
+divider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-61)
+divider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-61)
 divider:SetHeight(1)
 
 -- 物品名称使用独立的深色边框框体，和金币/银币/铜币输入框严格同排。
 local priceItemBox=CreateFrame("Frame",nil,panel)
-priceItemBox:SetSize(120,30)
-priceItemBox:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-69)
+priceItemBox:SetSize(120,40)
+priceItemBox:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-82)
 local priceItemBG=priceItemBox:CreateTexture(nil,"BACKGROUND")
 priceItemBG:SetAllPoints(priceItemBox)
 priceItemBG:SetTexture("Interface\\\\Tooltips\\\\UI-Tooltip-Background")
@@ -492,11 +765,11 @@ priceItemBorder:SetPoint("BOTTOMRIGHT",priceItemBox,"BOTTOMRIGHT",0,0)
 priceItemBorder:SetTexture("Interface\\\\Tooltips\\\\UI-Tooltip-Border")
 priceItemBorder:SetVertexColor(0.78,0.58,0.20,0.9)
 local priceItemIcon=priceItemBox:CreateTexture(nil,"ARTWORK")
-priceItemIcon:SetSize(22,22)
+priceItemIcon:SetSize(40,40)
 priceItemIcon:SetPoint("LEFT",priceItemBox,"LEFT",5,0)
 priceItemIcon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
 local priceItemName=priceItemBox:CreateFontString(nil,"OVERLAY","GameFontHighlightLarge")
-priceItemName:SetPoint("LEFT",priceItemBox,"LEFT",31,0)
+priceItemName:SetPoint("LEFT",priceItemBox,"LEFT",50,0)
 priceItemName:SetPoint("RIGHT",priceItemBox,"RIGHT",-4,0)
 priceItemName:SetJustifyH("CENTER")
 priceItemName:SetWordWrap(false)
@@ -550,21 +823,25 @@ local function SyncSearchItem()
 end
 
 local function MoneyBox(name,label,x,value)
-  local l=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-  l:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-54)
-  l:SetText(label)
-  l:SetTextColor(1,0.84,0.42)
-
   local e=CreateFrame("EditBox",name,panel,"InputBoxTemplate")
-  e:SetSize(72,30)
-  e:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-69)
+  e:SetSize(72,28)
+  e:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-88)
   e:SetAutoFocus(false)
   e:SetNumeric(true)
   e:SetMaxLetters(7)
   e:SetFontObject(GameFontHighlightLarge)
   e:SetText(tostring(value or 0))
+  e:SetTextInsets(8,8,0,0)
   e:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
   e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+
+  -- 标签锚定在输入框上方，避免固定坐标造成文字悬空或贴边。
+  local l=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+  l:SetPoint("BOTTOMLEFT",e,"TOPLEFT",0,3)
+  l:SetWidth(72)
+  l:SetJustifyH("CENTER")
+  l:SetText(label)
+  l:SetTextColor(1,0.84,0.42)
 end
 
 MoneyBox("AHLS_GoldBox","金币",150,DB.gold or 0)
@@ -638,8 +915,8 @@ RefreshList=function()
   end
 end
 local setMaximumPrice=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-setMaximumPrice:SetSize(112,30)
-setMaximumPrice:SetPoint("TOPLEFT",panel,"TOPLEFT",420,-69)
+setMaximumPrice:SetSize(112,28)
+setMaximumPrice:SetPoint("TOPLEFT",panel,"TOPLEFT",420,-76)
 setMaximumPrice:SetText("设置最高价格")
 setMaximumPrice:SetScript("OnClick",function()
   local searchText=SearchText()
@@ -755,51 +1032,53 @@ toleranceButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 toleranceButton:SetSize(165,27)
 toleranceButton:SetPoint("TOPLEFT",panel,"TOPLEFT",180,-420)
 toleranceButton:SetScript("OnClick",function()
-  autoTolerancePercent=autoTolerancePercent+10
-  if autoTolerancePercent>100 then autoTolerancePercent=0 end
+  if autoTolerancePercent==1 then autoTolerancePercent=5
+   elseif autoTolerancePercent==5 then autoTolerancePercent=10
+   elseif autoTolerancePercent==10 then autoTolerancePercent=15
+   elseif autoTolerancePercent==15 then autoTolerancePercent=20
+   else autoTolerancePercent=1 end
   DB.autoTolerancePercent=autoTolerancePercent
   SaveDB()
   UpdateAutoPurchaseControls()
   Say("传统自动模式报价容忍比例已设为 "..autoTolerancePercent.."%；当前最高限价的允许上限为 "..Money(TraditionalQuoteLimit(PriceCap(SelectedItem()))).."。")
 end)
 UpdateAutoPurchaseControls()
--- 暴力模式：右键直接按固定数量请求服务器报价，不执行搜索。
-bruteModeButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-bruteModeButton:SetSize(102,27)
-bruteModeButton:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-390)
+ -- 暴力模式：开启后滚轮上下各触发一次购买请求；关闭时滚轮不绑定、不产生操作。
+bruteQuantityButtons={}
 local function UpdateBruteControls()
-  if bruteModeButton then bruteModeButton:SetText(bruteMode and "暴力模式：开" or "暴力模式：关") end
-  for qty,button in pairs(bruteQuantityButtons or {}) do
-    button:SetText((qty==bruteQuantity and "|cff33ff66["..qty.."个]|r" or tostring(qty).."个"))
-  end
+  if bruteModeButton then bruteModeButton:SetText(bruteMode and "暴力模式：开启" or "暴力模式：关闭") end
+  if bruteQuantityButton then bruteQuantityButton:SetText("暴力数量："..bruteQuantity) end
 end
+bruteModeButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+bruteModeButton:SetSize(150,27)
+bruteModeButton:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-390)
 bruteModeButton:SetScript("OnClick",function()
   bruteMode=not bruteMode
+  if bruteMode then bruteRequestCount=0 end
   DB.bruteMode=bruteMode
-  if bruteMode and autoSniping then StopAutoSniping("已切换暴力模式，自动搜索已停止。") end
-  if state~="IDLE" then Reset("购买模式已切换，当前流程已作废。","error") end
+  if bruteMode and autoSniping then StopAutoSniping("已停止自动搜索，暴力模式已开启。") end
+  if state~="IDLE" then Reset("暴力模式切换，当前购买流程已重置。") end
   SaveDB()
   UpdateBruteControls()
-  Say(bruteMode and "暴力模式已开启：右键直接尝试购买。" or "暴力模式已关闭：恢复传统搜索狙击。")
+  Bind(ahIsOpen)
+  Say(bruteMode and "暴力模式已开启：滚轮向上/向下均触发一次购买请求。" or "暴力模式已关闭：滚轮操作无效，右键恢复普通狙击操作。")
 end)
-bruteQuantityButtons={}
-for _,qty in ipairs({3,5,10,20}) do
-  local button=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-  button:SetSize(48,27)
-  button:SetPoint("LEFT",bruteModeButton,"RIGHT",5+(qty==3 and 0 or 0),0)
-  -- 使用固定坐标，避免锚点累计误差。
-  button:ClearAllPoints()
-  local x=128+(({[3]=0,[5]=54,[10]=108,[20]=162})[qty])
-  button:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-390)
-  button:SetScript("OnClick",function()
-    bruteQuantity=qty
-    DB.bruteQuantity=qty
-    SaveDB()
-    UpdateBruteControls()
-    Say("暴力购买数量已设为 "..qty.." 个。")
-  end)
-  bruteQuantityButtons[qty]=button
-end
+bruteQuantityButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+bruteQuantityButton:SetSize(165,27)
+bruteQuantityButton:SetPoint("LEFT",bruteModeButton,"RIGHT",10,0)
+bruteQuantityButton:SetScript("OnClick",function()
+  if bruteQuantity==3 then bruteQuantity=5
+  elseif bruteQuantity==5 then bruteQuantity=10
+  elseif bruteQuantity==10 then bruteQuantity=20
+  elseif bruteQuantity==20 then bruteQuantity=50
+  elseif bruteQuantity==50 then bruteQuantity=100
+  elseif bruteQuantity==100 then bruteQuantity=200
+  else bruteQuantity=3 end
+  DB.bruteQuantity=bruteQuantity
+  SaveDB()
+  UpdateBruteControls()
+  Say("暴力模式单次请求数量已设为 "..bruteQuantity.."。")
+end)
 UpdateBruteControls()
 minQuantityCheckbox=CreateFrame("CheckButton","AHLS_MinQuantityCheckbox",panel,"UICheckButtonTemplate")
 minQuantityCheckbox:SetSize(24,24)
@@ -850,12 +1129,12 @@ bottomDivider:SetHeight(1)
 
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,12)
-hint:SetText("传统模式：右键搜索/购买；暴力模式：右键直接按预设数量请求购买，服务器报价仍按最高单价校验。")
+hint:SetText("普通模式：右键搜索/购买；暴力模式：滚轮上下各触发一次购买请求（关闭时滚轮无效）。")
 hint:SetTextColor(0.88,0.86,0.80)
 
 -- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
 -- 拍卖行每次打开时自动读取 SavedVariables。
-local function LoadDB(showMessage)
+LoadDB=function(showMessage)
   local saved=AHLightningSniperAccountDB
   if type(saved)~="table" then
     Say("获取失败：全局 SavedVariables AHLightningSniperDB 不是有效数据表（当前类型："..type(saved).."）。")
@@ -868,12 +1147,13 @@ local function LoadDB(showMessage)
   local savedHarvest=tonumber(DB.autoHarvestNumerator)
   if savedHarvest and savedHarvest>=1 and savedHarvest<=4 and savedHarvest%1==0 then autoHarvestNumerator=savedHarvest else autoHarvestNumerator=2 end
   local savedTolerance=tonumber(DB.autoTolerancePercent)
-  if savedTolerance and savedTolerance>=0 and savedTolerance<=100 and savedTolerance%10==0 then autoTolerancePercent=savedTolerance else autoTolerancePercent=0 end
+  if savedTolerance==1 or savedTolerance==5 or savedTolerance==10 or savedTolerance==15 or savedTolerance==20 then autoTolerancePercent=savedTolerance else autoTolerancePercent=10 end
   UpdateAutoPurchaseControls()
   bruteMode=DB.bruteMode==true
   local savedQty=tonumber(DB.bruteQuantity)
-  if savedQty==3 or savedQty==5 or savedQty==10 or savedQty==20 then bruteQuantity=savedQty end
-  if bruteModeButton then UpdateBruteControls() end
+  if savedQty==3 or savedQty==5 or savedQty==10 or savedQty==20 or savedQty==50 or savedQty==100 or savedQty==200 then bruteQuantity=savedQty else bruteQuantity=3 end
+  UpdateBruteControls()
+  Bind(ahIsOpen)
   local savedInterval=tonumber(DB.autoInterval)
   if savedInterval==0.3 or savedInterval==0.5 or savedInterval==1.0 then autoInterval=savedInterval end
   if minQuantityCheckbox then minQuantityCheckbox:SetChecked(DB.autoMinQuantity2) end
@@ -909,12 +1189,52 @@ local function Anchor()
   end
 end
 panel:SetScript("OnDragStop",function(self) self:StopMovingOrSizing(); self.userMoved=true end)
-local function Refresh()
+Refresh=function()
+  if not HasValidLicense() then ShowActivationUI(); panel:Hide(); Bind(false); return end
+  activationFrame:Hide()
   if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
-local ev={"AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
+local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
+local licenseCheckPending = true
 ADDON:SetScript("OnEvent",function(_,event,...)
+  -- 登录/重载后先等待无限服规则集与阵营信息就绪，再进行唯一一次启动授权判断。
+  -- 不能在延迟检查前执行旧的即时判断，否则会因 API 暂未就绪而误弹激活窗口。
+  if event=="PLAYER_LOGIN" or event=="PLAYER_ENTERING_WORLD" then
+    if licenseCheckPending then
+      if C_Timer and type(C_Timer.After)=="function" then
+        C_Timer.After(2,function()
+          licenseCheckPending=false
+          if HasValidLicense() then
+            activationFrame:Hide()
+            if ahIsOpen then Refresh() end
+          else
+            ShowActivationUI()
+            panel:Hide()
+            Bind(false)
+          end
+        end)
+      else
+        licenseCheckPending=false
+        if HasValidLicense() then activationFrame:Hide() else ShowActivationUI() end
+      end
+    end
+    return
+  end
+  -- 启动授权检查尚未完成时，不让拍卖行事件触发旧的即时授权判断。
+  if licenseCheckPending then
+    if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
+    if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
+    return
+  end
+  if not HasValidLicense() then
+    if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
+    if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
+    ShowActivationUI()
+    panel:Hide()
+    Bind(false)
+    return
+  end
   if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; autoSniping=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
@@ -998,7 +1318,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
-    if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"服务器报价数据无效，旧候选已作废并刷新。"); return end
+    if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"报价无效"); return end
     local quoteDelay=math.max(0,GetTime()-(tonumber(candidate.buyStartedAt) or GetTime()))
     quote={unitPrice=unit,totalPrice=total,responseTime=quoteDelay}
     local old=candidate
@@ -1008,7 +1328,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
       local msg
       if old.brute then
-        msg="暴力购买报价超过最高限价，已取消本次 "..tostring(old.quantity).." 个请求；服务器报价 "..Money(unit).."/个（总价 "..Money(total).."），最高限价 "..Money(old.cap).."。"
+        msg="报价超限"
       else
         local searchedPrice=tonumber(old.listedUnitPrice) or 0
         local searchDelay=tonumber(old.searchDuration) or 0
@@ -1024,11 +1344,11 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     state,stateStarted="CONFIRMING",GetTime()
     local failedItemID=candidate.itemID
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
-    if not ok then RefreshAfterPurchaseFailure(failedItemID,autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e))); return end
-    if not autoSniping then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
+    if not ok then RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
+    if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if state=="BUYING" and candidate then
-      RefreshAfterPurchaseFailure(candidate.itemID,autoSniping and nil or "商品价格已不可用，旧候选已作废并刷新。")
+      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废并刷新。"))
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
     -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
@@ -1045,18 +1365,19 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       qty=tonumber(qty) or candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
-      Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。")
+      Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
       Reset()
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
-      RefreshAfterPurchaseFailure(candidate.itemID,autoSniping and nil or "购买失败或商品已被抢先买走，旧候选已作废并刷新。")
+      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "购买失败/已被抢先买走" or (autoSniping and nil or "购买失败或商品已被抢先买走，旧候选已作废并刷新。"))
     end
   -- AUCTION_HOUSE_SHOW_ERROR 是通用界面事件，不用于重置狙击状态；搜索超时由 OnUpdate 处理。
   end
 end)
 ADDON:SetScript("OnUpdate",function(_,elapsed)
+  if not HasValidLicense() then Bind(false); return end
   searchPollElapsed=searchPollElapsed+(elapsed or 0)
   if searchPollElapsed>=0.20 then
     searchPollElapsed=0
@@ -1088,7 +1409,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>3 then
     if state=="BUYING" and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
     local failedItemID=candidate and candidate.itemID
-    RefreshAfterPurchaseFailure(failedItemID,autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。")
+    RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。"))
   end
 end)
 SLASH_AHLS1="/ahsniper"
@@ -1098,6 +1419,26 @@ SlashCmdList.AHLS=function(msg)
     local selected=SelectedItem()
     Say("清单项目："..#DB.items.."；当前目标："..(selected and selected.name or "无").."；最高单价："..Money(selected and PriceCap(selected) or 0).."；状态："..state); return
   end
+  if cmd=="license" then
+    local globalDB=AHLightningSniperAccountDB
+    local globalLicenses=type(globalDB)=="table" and globalDB.licenses or nil
+    local licenses=DB.licenses
+    local realmType=CurrentRealmType()
+    local faction=CurrentFaction()
+    local key=realmType and faction and (string.lower(realmType).."_"..string.lower(faction)) or "无法生成"
+    local license=type(licenses)=="table" and licenses[key] or nil
+    Say("授权诊断｜插件版本："..tostring(GetAddOnMetadata and GetAddOnMetadata("AHLightningSniper","Version") or "未知"))
+    Say("数据库引用一致："..tostring(DB==globalDB).."；全局数据库类型："..type(globalDB).."；运行数据库类型："..type(DB))
+    Say("当前规则集："..tostring(realmType).."；当前阵营："..tostring(faction).."；计算授权槽："..tostring(key))
+    Say("授权表类型："..type(licenses).."；全局授权表类型："..type(globalLicenses).."；目标授权记录："..type(license))
+    if type(license)=="table" then
+      Say("记录字段｜tier="..tostring(license.tier).."；realmType="..tostring(license.realmType).."；faction="..tostring(license.faction).."；activatedAt="..tostring(license.activatedAt))
+    end
+    Say("授权判断结果："..tostring(HasValidLicense()).."；启动检查等待中："..tostring(licenseCheckPending))
+    return
+  end
   if cmd=="reset" then Reset("已重置。"); return end
-  Say("命令：/ahsniper status、/ahsniper reset")
+  Say("命令：/ahsniper status、/ahsniper reset、/ahsniper license")
 end
+
+-- 激活窗口由 PLAYER_LOGIN / PLAYER_ENTERING_WORLD 的延迟授权检查统一控制。
