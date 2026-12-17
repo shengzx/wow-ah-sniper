@@ -31,7 +31,7 @@ local bruteRequestCount=0
 local autoHarvestNumerator=tonumber(DB.autoHarvestNumerator) or 2
 local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 10
 if autoHarvestNumerator<1 or autoHarvestNumerator>4 or autoHarvestNumerator%1~=0 then autoHarvestNumerator=2 end
-if autoTolerancePercent~=5 and autoTolerancePercent~=10 and autoTolerancePercent~=15 and autoTolerancePercent~=20 then autoTolerancePercent=10 end
+if autoTolerancePercent~=1 and autoTolerancePercent~=5 and autoTolerancePercent~=10 and autoTolerancePercent~=15 and autoTolerancePercent~=20 then autoTolerancePercent=10 end
 if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity~=20 and bruteQuantity~=50 and bruteQuantity~=100 and bruteQuantity~=200 then bruteQuantity=3 end
 if autoInterval~=0.3 and autoInterval~=0.5 and autoInterval~=1.0 then autoInterval=1.0 end
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
@@ -1031,10 +1031,11 @@ toleranceButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 toleranceButton:SetSize(165,27)
 toleranceButton:SetPoint("TOPLEFT",panel,"TOPLEFT",180,-420)
 toleranceButton:SetScript("OnClick",function()
-  if autoTolerancePercent==5 then autoTolerancePercent=10
-  elseif autoTolerancePercent==10 then autoTolerancePercent=15
-  elseif autoTolerancePercent==15 then autoTolerancePercent=20
-  else autoTolerancePercent=5 end
+  if autoTolerancePercent==1 then autoTolerancePercent=5
+   elseif autoTolerancePercent==5 then autoTolerancePercent=10
+   elseif autoTolerancePercent==10 then autoTolerancePercent=15
+   elseif autoTolerancePercent==15 then autoTolerancePercent=20
+   else autoTolerancePercent=1 end
   DB.autoTolerancePercent=autoTolerancePercent
   SaveDB()
   UpdateAutoPurchaseControls()
@@ -1145,7 +1146,7 @@ LoadDB=function(showMessage)
   local savedHarvest=tonumber(DB.autoHarvestNumerator)
   if savedHarvest and savedHarvest>=1 and savedHarvest<=4 and savedHarvest%1==0 then autoHarvestNumerator=savedHarvest else autoHarvestNumerator=2 end
   local savedTolerance=tonumber(DB.autoTolerancePercent)
-  if savedTolerance==5 or savedTolerance==10 or savedTolerance==15 or savedTolerance==20 then autoTolerancePercent=savedTolerance else autoTolerancePercent=10 end
+  if savedTolerance==1 or savedTolerance==5 or savedTolerance==10 or savedTolerance==15 or savedTolerance==20 then autoTolerancePercent=savedTolerance else autoTolerancePercent=10 end
   UpdateAutoPurchaseControls()
   bruteMode=DB.bruteMode==true
   local savedQty=tonumber(DB.bruteQuantity)
