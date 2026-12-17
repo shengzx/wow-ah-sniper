@@ -1,0 +1,31 @@
+name: Package AH Sniper 1.3
+
+on:
+  push:
+    branches:
+      - release
+    paths:
+      - "AHLightningSniper/**"
+      - ".github/workflows/package-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v4
+      - name: Build release ZIP
+        run: |
+          mkdir -p dist
+          zip -r dist/马小慧拍卖行狙击枪-1.3.zip AHLightningSniper
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 马小慧拍卖行狙击枪-1.3
+          path: dist/马小慧拍卖行狙击枪-1.3.zip
+          if-no-files-found: error
+          retention-days: 30
