@@ -743,7 +743,7 @@ title:SetPoint("CENTER",titleBar,"CENTER",0,0)
 title:SetJustifyH("CENTER")
 title:SetShadowColor(0,0,0,1)
 title:SetShadowOffset(1,-1)
-title:SetText("|cffffd45c马小慧拍卖行狙击枪|r  |cffd8c08aVX:show-zk310|r")
+title:SetText("|cffffd45c马小慧拍卖行魔兽无限狙击|r")
 
 local divider=panel:CreateTexture(nil,"ARTWORK")
 divider:SetColorTexture(0.72,0.53,0.20,0.65)
