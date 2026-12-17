@@ -1,5 +1,5 @@
-local ADDON = CreateFrame("Frame")
-local PREFIX = "|cff33ccff[马小慧拍卖狙击]|r "
+local ADDON = CreateFrame(string.char(70,114,97,109,101))
+local PREFIX = string.char(124,99,102,102,51,51,99,99,102,102,91,233,169,172,229,176,143,230,133,167,230,139,141,229,141,150,231,139,153,229,135,187,93,124,114,32)
 -- 新版使用账号级 SavedVariables；首次升级时从旧角色级变量迁移数据。
 AHLightningSniperAccountDB = AHLightningSniperAccountDB or AHLightningSniperDB or {}
 local DB = AHLightningSniperAccountDB
@@ -10,12 +10,12 @@ DB.bruteModeTestBuild=nil
 -- 运行期间若其他插件副本/旧加载实例替换了全局 SavedVariables，
 -- 每次授权判断和保存前都重新绑定到当前账号级数据库，避免继续读取旧表。
 local function SyncAccountDB()
-  if type(AHLightningSniperAccountDB) == "table" and AHLightningSniperAccountDB ~= DB then
+  if type(AHLightningSniperAccountDB) == string.char(116,97,98,108,101) and AHLightningSniperAccountDB ~= DB then
     DB = AHLightningSniperAccountDB
-  elseif type(DB) == "table" and type(AHLightningSniperAccountDB) ~= "table" then
+  elseif type(DB) == string.char(116,97,98,108,101) and type(AHLightningSniperAccountDB) ~= string.char(116,97,98,108,101) then
     AHLightningSniperAccountDB = DB
   end
-  if type(DB) ~= "table" then
+  if type(DB) ~= string.char(116,97,98,108,101) then
     DB = {}
     AHLightningSniperAccountDB = DB
   end
@@ -23,8 +23,8 @@ local function SyncAccountDB()
 end
 
 -- 恢复用户保存的整体音效音量（0-100）；未设置时不改动游戏原音量。
-if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
-local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
+if tonumber(DB.soundVolume) and type(SetCVar)==string.char(102,117,110,99,116,105,111,110) then SetCVar(string.char(83,111,117,110,100,95,83,70,88,86,111,108,117,109,101), tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
+local state, activeItemID, candidate, quote = string.char(73,68,76,69), nil, nil, nil
 local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterval) or 1.0, 0
 local bruteMode=DB.bruteMode==true
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
@@ -61,105 +61,105 @@ local listRows = {}
 local SetPriceBoxes
 local ResolveItemID
 local stateStarted, ahIsOpen, bindingActive = 0, false, false
-local bindingOwner = CreateFrame("Frame", "AHLightningSniperBindingOwner", UIParent)
+local bindingOwner = CreateFrame(string.char(70,114,97,109,101), string.char(65,72,76,105,103,104,116,110,105,110,103,83,110,105,112,101,114,66,105,110,100,105,110,103,79,119,110,101,114), UIParent)
 bindingOwner:Show()
 
 local function Say(s,kind)
   if not DEFAULT_CHAT_FRAME then return end
   local message=tostring(s)
   if not kind then
-    if message:find("购买成功",1,true) then
-      kind="success"
-    elseif message:find("失败",1,true) or message:find("错误",1,true)
-      or message:find("放弃",1,true) or message:find("超时",1,true)
-      or message:find("不可用",1,true) or message:find("未购买",1,true)
-      or message:find("无法",1,true) or message:find("无效",1,true) then
-      kind="error"
+    if message:find(string.char(232,180,173,228,185,176,230,136,144,229,138,159),1,true) then
+      kind=string.char(115,117,99,99,101,115,115)
+    elseif message:find(string.char(229,164,177,232,180,165),1,true) or message:find(string.char(233,148,153,232,175,175),1,true)
+      or message:find(string.char(230,148,190,229,188,131),1,true) or message:find(string.char(232,182,133,230,151,182),1,true)
+      or message:find(string.char(228,184,141,229,143,175,231,148,168),1,true) or message:find(string.char(230,156,170,232,180,173,228,185,176),1,true)
+      or message:find(string.char(230,151,160,230,179,149),1,true) or message:find(string.char(230,151,160,230,149,136),1,true) then
+      kind=string.char(101,114,114,111,114)
     end
   end
-  local color=(kind=="error" and "|cffff3333") or (kind=="success" and "|cffffff00") or "|cffffffff"
-  DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. color .. message .. "|r")
+  local color=(kind==string.char(101,114,114,111,114) and string.char(124,99,102,102,102,102,51,51,51,51)) or (kind==string.char(115,117,99,99,101,115,115) and string.char(124,99,102,102,102,102,102,102,48,48)) or string.char(124,99,102,102,102,102,102,102,102,102)
+  DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. color .. message .. string.char(124,114))
 end
 
 -- 授权系统：激活码自生成日起 7 天内可使用；成功激活后账号级长期保存。
 local LICENSE_EXPIRES_AT = 1797981704 -- 2026-12-22 23:21:44 UTC (generated 2026-12-15 23:21:44 UTC)
 local LICENSE_CODES = {
-  ["4FSHQGX4RMR7YZNCNHW2WXLPFP3L6NHL"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
-  ["T9X4ZRGY5UX5YKQHDNDA2PYWS63XLKZL"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
-  ["Q6NLSFQ8ZZ29WDN92T6NCYSSWQFXUXRL"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
-  ["ZSUKP4JJ6BMTV32SYGG6R96MZTSWDZ53"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
-  ["BWW8N7AXPAX8YVZAMP2FR27EVX3CK7W4"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
+  [string.char(52,70,83,72,81,71,88,52,82,77,82,55,89,90,78,67,78,72,87,50,87,88,76,80,70,80,51,76,54,78,72,76)] = { tier=string.char(112,118,112,95,104,111,114,100,101), realmType=string.char(80,86,80), faction=string.char(72,111,114,100,101) },
+  [string.char(84,57,88,52,90,82,71,89,53,85,88,53,89,75,81,72,68,78,68,65,50,80,89,87,83,54,51,88,76,75,90,76)] = { tier=string.char(112,118,112,95,104,111,114,100,101), realmType=string.char(80,86,80), faction=string.char(72,111,114,100,101) },
+  [string.char(81,54,78,76,83,70,81,56,90,90,50,57,87,68,78,57,50,84,54,78,67,89,83,83,87,81,70,88,85,88,82,76)] = { tier=string.char(112,118,112,95,104,111,114,100,101), realmType=string.char(80,86,80), faction=string.char(72,111,114,100,101) },
+  [string.char(90,83,85,75,80,52,74,74,54,66,77,84,86,51,50,83,89,71,71,54,82,57,54,77,90,84,83,87,68,90,53,51)] = { tier=string.char(112,118,112,95,104,111,114,100,101), realmType=string.char(80,86,80), faction=string.char(72,111,114,100,101) },
+  [string.char(66,87,87,56,78,55,65,88,80,65,88,56,89,86,90,65,77,80,50,70,82,50,55,69,86,88,51,67,75,55,87,52)] = { tier=string.char(112,118,112,95,104,111,114,100,101), realmType=string.char(80,86,80), faction=string.char(72,111,114,100,101) },
 
-  ["C4G4SYB967HH8P8HFS2FPJJE2L7V9DU4"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
-  ["4DFLLYLA9CFR5ZU2CDVHNMN79JRVAWTT"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
-  ["6Z6KUG5PLXKJL688XU8F4XC5RR7BBY8F"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
-  ["T4GRGBFY6AEQCZZAZ69TVWH8YXBEB6JM"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
-  ["SES93X4HA3PSYTM6PFDF4GNVE5UTQG9S"] = { tier="pvp_alliance", realmType="PVP", faction="Alliance" },
+  [string.char(67,52,71,52,83,89,66,57,54,55,72,72,56,80,56,72,70,83,50,70,80,74,74,69,50,76,55,86,57,68,85,52)] = { tier=string.char(112,118,112,95,97,108,108,105,97,110,99,101), realmType=string.char(80,86,80), faction=string.char(65,108,108,105,97,110,99,101) },
+  [string.char(52,68,70,76,76,89,76,65,57,67,70,82,53,90,85,50,67,68,86,72,78,77,78,55,57,74,82,86,65,87,84,84)] = { tier=string.char(112,118,112,95,97,108,108,105,97,110,99,101), realmType=string.char(80,86,80), faction=string.char(65,108,108,105,97,110,99,101) },
+  [string.char(54,90,54,75,85,71,53,80,76,88,75,74,76,54,56,56,88,85,56,70,52,88,67,53,82,82,55,66,66,89,56,70)] = { tier=string.char(112,118,112,95,97,108,108,105,97,110,99,101), realmType=string.char(80,86,80), faction=string.char(65,108,108,105,97,110,99,101) },
+  [string.char(84,52,71,82,71,66,70,89,54,65,69,81,67,90,90,65,90,54,57,84,86,87,72,56,89,88,66,69,66,54,74,77)] = { tier=string.char(112,118,112,95,97,108,108,105,97,110,99,101), realmType=string.char(80,86,80), faction=string.char(65,108,108,105,97,110,99,101) },
+  [string.char(83,69,83,57,51,88,52,72,65,51,80,83,89,84,77,54,80,70,68,70,52,71,78,86,69,53,85,84,81,71,57,83)] = { tier=string.char(112,118,112,95,97,108,108,105,97,110,99,101), realmType=string.char(80,86,80), faction=string.char(65,108,108,105,97,110,99,101) },
 
-  ["TWKQLVNBL995ZWNMK77CKCR4YLU9SS6E"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
-  ["UTFY3BJCAR58A4KGXD6NVWD94UJ3YUTN"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
-  ["36K8JUZJ4DHXBG9QJWZQ63NGSDAYS49K"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
-  ["U6YPPADUKXPH2ABPMB2MRESW8AYDGJ2H"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
-  ["TY6LTZCVJ63KWDMMY8W6KJ2SXJGQLJVX"] = { tier="pve_horde", realmType="PVE", faction="Horde" },
+  [string.char(84,87,75,81,76,86,78,66,76,57,57,53,90,87,78,77,75,55,55,67,75,67,82,52,89,76,85,57,83,83,54,69)] = { tier=string.char(112,118,101,95,104,111,114,100,101), realmType=string.char(80,86,69), faction=string.char(72,111,114,100,101) },
+  [string.char(85,84,70,89,51,66,74,67,65,82,53,56,65,52,75,71,88,68,54,78,86,87,68,57,52,85,74,51,89,85,84,78)] = { tier=string.char(112,118,101,95,104,111,114,100,101), realmType=string.char(80,86,69), faction=string.char(72,111,114,100,101) },
+  [string.char(51,54,75,56,74,85,90,74,52,68,72,88,66,71,57,81,74,87,90,81,54,51,78,71,83,68,65,89,83,52,57,75)] = { tier=string.char(112,118,101,95,104,111,114,100,101), realmType=string.char(80,86,69), faction=string.char(72,111,114,100,101) },
+  [string.char(85,54,89,80,80,65,68,85,75,88,80,72,50,65,66,80,77,66,50,77,82,69,83,87,56,65,89,68,71,74,50,72)] = { tier=string.char(112,118,101,95,104,111,114,100,101), realmType=string.char(80,86,69), faction=string.char(72,111,114,100,101) },
+  [string.char(84,89,54,76,84,90,67,86,74,54,51,75,87,68,77,77,89,56,87,54,75,74,50,83,88,74,71,81,76,74,86,88)] = { tier=string.char(112,118,101,95,104,111,114,100,101), realmType=string.char(80,86,69), faction=string.char(72,111,114,100,101) },
 
-  ["TJE3T5JSKVPDWPLBENCVWFQ97CZCAL2R"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
-  ["89PRUHM5997HK88BS2TNV9VZ6M57MH92"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
-  ["2G4E26H89ZLRX2T9V92SPQQV5N9SLARK"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
-  ["26V8YXVGAEV9GG7JG377UUP7VSL96P4Q"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
-  ["PMEUF5ZWQELBLGHKVN4XP3ELWV7B8D6D"] = { tier="pve_alliance", realmType="PVE", faction="Alliance" },
+  [string.char(84,74,69,51,84,53,74,83,75,86,80,68,87,80,76,66,69,78,67,86,87,70,81,57,55,67,90,67,65,76,50,82)] = { tier=string.char(112,118,101,95,97,108,108,105,97,110,99,101), realmType=string.char(80,86,69), faction=string.char(65,108,108,105,97,110,99,101) },
+  [string.char(56,57,80,82,85,72,77,53,57,57,55,72,75,56,56,66,83,50,84,78,86,57,86,90,54,77,53,55,77,72,57,50)] = { tier=string.char(112,118,101,95,97,108,108,105,97,110,99,101), realmType=string.char(80,86,69), faction=string.char(65,108,108,105,97,110,99,101) },
+  [string.char(50,71,52,69,50,54,72,56,57,90,76,82,88,50,84,57,86,57,50,83,80,81,81,86,53,78,57,83,76,65,82,75)] = { tier=string.char(112,118,101,95,97,108,108,105,97,110,99,101), realmType=string.char(80,86,69), faction=string.char(65,108,108,105,97,110,99,101) },
+  [string.char(50,54,86,56,89,88,86,71,65,69,86,57,71,71,55,74,71,51,55,55,85,85,80,55,86,83,76,57,54,80,52,81)] = { tier=string.char(112,118,101,95,97,108,108,105,97,110,99,101), realmType=string.char(80,86,69), faction=string.char(65,108,108,105,97,110,99,101) },
+  [string.char(80,77,69,85,70,53,90,87,81,69,76,66,76,71,72,75,86,78,52,88,80,51,69,76,87,86,55,66,56,68,54,68)] = { tier=string.char(112,118,101,95,97,108,108,105,97,110,99,101), realmType=string.char(80,86,69), faction=string.char(65,108,108,105,97,110,99,101) },
 
-  ["DLG5CLXYP8YDYQ7U97WK6FB3F77Q28JT"] = { tier="universal" },
-  ["5TXCQYT4T2EL63Q5LDAGR5NKHJZSSE7Q"] = { tier="universal" },
-  ["36K5WG8F5DHV5LY8BWMMKCKAA3UVB7M5"] = { tier="universal" },
-  ["QWP6UAYUSB2YLJXH55XWBK3FFT3HWYWK"] = { tier="universal" },
-  ["UBAWWA5R9H3QWXYKBDQXRTB8A5A8UXMM"] = { tier="universal" },
+  [string.char(68,76,71,53,67,76,88,89,80,56,89,68,89,81,55,85,57,55,87,75,54,70,66,51,70,55,55,81,50,56,74,84)] = { tier=string.char(117,110,105,118,101,114,115,97,108) },
+  [string.char(53,84,88,67,81,89,84,52,84,50,69,76,54,51,81,53,76,68,65,71,82,53,78,75,72,74,90,83,83,69,55,81)] = { tier=string.char(117,110,105,118,101,114,115,97,108) },
+  [string.char(51,54,75,53,87,71,56,70,53,68,72,86,53,76,89,56,66,87,77,77,75,67,75,65,65,51,85,86,66,55,77,53)] = { tier=string.char(117,110,105,118,101,114,115,97,108) },
+  [string.char(81,87,80,54,85,65,89,85,83,66,50,89,76,74,88,72,53,53,88,87,66,75,51,70,70,84,51,72,87,89,87,75)] = { tier=string.char(117,110,105,118,101,114,115,97,108) },
+  [string.char(85,66,65,87,87,65,53,82,57,72,51,81,87,88,89,75,66,68,81,88,82,84,66,56,65,53,65,56,85,88,77,77)] = { tier=string.char(117,110,105,118,101,114,115,97,108) },
 }
 -- 无限服规则集识别：实测 PVP=14、PVE=15。
 -- 不依赖已被无限服屏蔽的 GetRealmName / GetRealmID。
 local function CurrentRealmType()
   local rules = C_GameRules
-  if type(rules) ~= "table" or type(rules.GetCurrentGameModeRecordID) ~= "function" then
+  if type(rules) ~= string.char(116,97,98,108,101) or type(rules.GetCurrentGameModeRecordID) ~= string.char(102,117,110,99,116,105,111,110) then
     return nil
   end
   local ok, recordID = pcall(rules.GetCurrentGameModeRecordID)
   if not ok then return nil end
   recordID = tonumber(recordID)
-  if recordID == 14 then return "PVP" end
-  if recordID == 15 then return "PVE" end
+  if recordID == 14 then return string.char(80,86,80) end
+  if recordID == 15 then return string.char(80,86,69) end
   return nil
 end
 
 -- 无限服实测 UnitFactionGroup 返回 Horde / Alliance。
 local function CurrentFaction()
-  if type(UnitFactionGroup) ~= "function" then return nil end
-  local ok, faction = pcall(UnitFactionGroup, "player")
-  if not ok or type(faction) ~= "string" then return nil end
-  if faction == "Horde" or faction == "horde" then return "Horde" end
-  if faction == "Alliance" or faction == "alliance" then return "Alliance" end
+  if type(UnitFactionGroup) ~= string.char(102,117,110,99,116,105,111,110) then return nil end
+  local ok, faction = pcall(UnitFactionGroup, string.char(112,108,97,121,101,114))
+  if not ok or type(faction) ~= string.char(115,116,114,105,110,103) then return nil end
+  if faction == string.char(72,111,114,100,101) or faction == string.char(104,111,114,100,101) then return string.char(72,111,114,100,101) end
+  if faction == string.char(65,108,108,105,97,110,99,101) or faction == string.char(97,108,108,105,97,110,99,101) then return string.char(65,108,108,105,97,110,99,101) end
   return nil
 end
 
 -- 专用码只在激活时校验当前角色；激活记录保存在账号级数据库，成功后长期有效。
 local function LicensePermitsCurrentCharacter(license)
-  if type(license) ~= "table" then return false end
-  if license.tier == "universal" then return true end
+  if type(license) ~= string.char(116,97,98,108,101) then return false end
+  if license.tier == string.char(117,110,105,118,101,114,115,97,108) then return true end
   local faction = CurrentFaction()
-  if not faction or type(license.faction) ~= "string"
+  if not faction or type(license.faction) ~= string.char(115,116,114,105,110,103)
     or string.lower(faction) ~= string.lower(license.faction) then return false end
   local realmType = CurrentRealmType()
-  if not realmType or type(license.realmType) ~= "string"
+  if not realmType or type(license.realmType) ~= string.char(115,116,114,105,110,103)
     or string.upper(realmType) ~= string.upper(license.realmType) then return false end
   return true
 end
 
 -- 多环境授权分别保存：PVP部落、PVP联盟、PVE部落、PVE联盟互不覆盖。
 -- 兼容旧版本单条 DB.license：首次升级时迁移到对应授权槽位。
-DB.licenses = type(DB.licenses) == "table" and DB.licenses or {}
-if type(DB.license) == "table" then
+DB.licenses = type(DB.licenses) == string.char(116,97,98,108,101) and DB.licenses or {}
+if type(DB.license) == string.char(116,97,98,108,101) then
   local oldTier = DB.license.tier
-  if oldTier == "universal" or oldTier == "pvp_horde" or oldTier == "pvp_alliance"
-    or oldTier == "pve_horde" or oldTier == "pve_alliance" then
-    if type(DB.licenses[oldTier]) ~= "table" then
+  if oldTier == string.char(117,110,105,118,101,114,115,97,108) or oldTier == string.char(112,118,112,95,104,111,114,100,101) or oldTier == string.char(112,118,112,95,97,108,108,105,97,110,99,101)
+    or oldTier == string.char(112,118,101,95,104,111,114,100,101) or oldTier == string.char(112,118,101,95,97,108,108,105,97,110,99,101) then
+    if type(DB.licenses[oldTier]) ~= string.char(116,97,98,108,101) then
       DB.licenses[oldTier] = DB.license
     end
   end
@@ -170,11 +170,11 @@ end
 local function HasValidLicense()
   SyncAccountDB()
   local licenses = DB.licenses
-  if type(licenses) ~= "table" then return false end
+  if type(licenses) ~= string.char(116,97,98,108,101) then return false end
 
   -- 通用授权不限制规则集和阵营。
   local universal = licenses.universal
-  if type(universal) == "table" and universal.tier == "universal" then
+  if type(universal) == string.char(116,97,98,108,101) and universal.tier == string.char(117,110,105,118,101,114,115,97,108) then
     return true
   end
 
@@ -182,17 +182,17 @@ local function HasValidLicense()
   local faction = CurrentFaction()
   if not realmType or not faction then return false end
 
-  local key = string.lower(realmType) .. "_" .. string.lower(faction)
+  local key = string.lower(realmType) .. string.char(95) .. string.lower(faction)
   local license = licenses[key]
-  return type(license) == "table"
+  return type(license) == string.char(116,97,98,108,101)
     and license.tier == key
     and LicensePermitsCurrentCharacter(license)
 end
 
-local activationFrame=CreateFrame("Frame","AHLightningSniperActivationFrame",UIParent)
+local activationFrame=CreateFrame(string.char(70,114,97,109,101),string.char(65,72,76,105,103,104,116,110,105,110,103,83,110,105,112,101,114,65,99,116,105,118,97,116,105,111,110,70,114,97,109,101),UIParent)
 activationFrame:SetSize(390,190)
-activationFrame:SetPoint("CENTER",UIParent,"CENTER",0,0)
-activationFrame:SetFrameStrata("DIALOG")
+activationFrame:SetPoint(string.char(67,69,78,84,69,82),UIParent,string.char(67,69,78,84,69,82),0,0)
+activationFrame:SetFrameStrata(string.char(68,73,65,76,79,71))
 activationFrame:SetClampedToScreen(true)
 activationFrame:EnableMouse(true)
 activationFrame:Hide()
@@ -206,75 +206,75 @@ if activationFrame.SetBackdrop then
   activationFrame:SetBackdropColor(0.008,0.006,0.003,1)
   activationFrame:SetBackdropBorderColor(0.78,0.58,0.20,1)
 end
-local activationTitle=activationFrame:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
-activationTitle:SetPoint("TOP",activationFrame,"TOP",0,-24)
-activationTitle:SetText("|cffffd45c马小慧拍卖狙击｜激活|r")
-local activationInput=CreateFrame("EditBox","AHLightningSniperActivationInput",activationFrame,"InputBoxTemplate")
+local activationTitle=activationFrame:CreateFontString(nil,string.char(79,86,69,82,76,65,89),string.char(71,97,109,101,70,111,110,116,78,111,114,109,97,108,76,97,114,103,101))
+activationTitle:SetPoint(string.char(84,79,80),activationFrame,string.char(84,79,80),0,-24)
+activationTitle:SetText(string.char(124,99,102,102,102,102,100,52,53,99,233,169,172,229,176,143,230,133,167,230,139,141,229,141,150,231,139,153,229,135,187,239,189,156,230,191,128,230,180,187,124,114))
+local activationInput=CreateFrame(string.char(69,100,105,116,66,111,120),string.char(65,72,76,105,103,104,116,110,105,110,103,83,110,105,112,101,114,65,99,116,105,118,97,116,105,111,110,73,110,112,117,116),activationFrame,string.char(73,110,112,117,116,66,111,120,84,101,109,112,108,97,116,101))
 activationInput:SetSize(300,32)
-activationInput:SetPoint("TOP",activationFrame,"TOP",0,-66)
+activationInput:SetPoint(string.char(84,79,80),activationFrame,string.char(84,79,80),0,-66)
 activationInput:SetAutoFocus(false)
 activationInput:SetMaxLetters(40)
 activationInput:SetFontObject(GameFontHighlightLarge)
-activationInput:SetJustifyH("CENTER")
+activationInput:SetJustifyH(string.char(67,69,78,84,69,82))
 activationInput:SetTextInsets(8,8,0,0)
-local activationButton=CreateFrame("Button",nil,activationFrame,"UIPanelButtonTemplate")
+local activationButton=CreateFrame(string.char(66,117,116,116,111,110),nil,activationFrame,string.char(85,73,80,97,110,101,108,66,117,116,116,111,110,84,101,109,112,108,97,116,101))
 activationButton:SetSize(110,28)
-activationButton:SetPoint("TOP",activationInput,"BOTTOM",0,-12)
-activationButton:SetText("激活")
-local activationStatus=activationFrame:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-activationStatus:SetPoint("TOP",activationButton,"BOTTOM",0,-10)
+activationButton:SetPoint(string.char(84,79,80),activationInput,string.char(66,79,84,84,79,77),0,-12)
+activationButton:SetText(string.char(230,191,128,230,180,187))
+local activationStatus=activationFrame:CreateFontString(nil,string.char(79,86,69,82,76,65,89),string.char(71,97,109,101,70,111,110,116,72,105,103,104,108,105,103,104,116))
+activationStatus:SetPoint(string.char(84,79,80),activationButton,string.char(66,79,84,84,79,77),0,-10)
 activationStatus:SetWidth(350)
-activationStatus:SetJustifyH("CENTER")
+activationStatus:SetJustifyH(string.char(67,69,78,84,69,82))
 activationStatus:SetText("")
 local function ShowActivationUI(message)
   -- 激活窗口置于最高界面层，避免与稍后创建的狙击面板重叠。
-  activationFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+  activationFrame:SetFrameStrata(string.char(70,85,76,76,83,67,82,69,69,78,95,68,73,65,76,79,71))
   activationFrame:SetFrameLevel(UIParent:GetFrameLevel()+100)
   activationFrame:Show()
   if message then activationStatus:SetText(message) end
   if _G.AHLightningSniperPanel then _G.AHLightningSniperPanel:Hide() end
 end
 local function ActivateLicense()
-  local code=(activationInput:GetText() or ""):upper():gsub("[%s%-]","")
+  local code=(activationInput:GetText() or ""):upper():gsub(string.char(91,37,115,37,45,93),"")
   local license=LICENSE_CODES[code]
   if not license then
-    activationStatus:SetText("|cffff3333激活码错误，请联系马小慧 VX：show-zk310|r")
+    activationStatus:SetText(string.char(124,99,102,102,102,102,51,51,51,51,230,191,128,230,180,187,231,160,129,233,148,153,232,175,175,239,188,140,232,175,183,232,129,148,231,179,187,233,169,172,229,176,143,230,133,167,32,86,88,239,188,154,115,104,111,119,45,122,107,51,49,48,124,114))
     return
   end
-  if type(time)~="function" or time()>LICENSE_EXPIRES_AT then
-    activationStatus:SetText("|cffff3333激活码已过期，请联系VX：show-zk310（马小会）|r")
+  if type(time)~=string.char(102,117,110,99,116,105,111,110) or time()>LICENSE_EXPIRES_AT then
+    activationStatus:SetText(string.char(124,99,102,102,102,102,51,51,51,51,230,191,128,230,180,187,231,160,129,229,183,178,232,191,135,230,156,159,239,188,140,232,175,183,232,129,148,231,179,187,86,88,239,188,154,115,104,111,119,45,122,107,51,49,48,239,188,136,233,169,172,229,176,143,228,188,154,239,188,137,124,114))
     return
   end
-  if license.tier~="universal" then
+  if license.tier~=string.char(117,110,105,118,101,114,115,97,108) then
     local faction=CurrentFaction()
     if not faction then
-      activationStatus:SetText("|cffff3333无法识别当前阵营，请联系VX：show-zk310（马小会）|r")
+      activationStatus:SetText(string.char(124,99,102,102,102,102,51,51,51,51,230,151,160,230,179,149,232,175,134,229,136,171,229,189,147,229,137,141,233,152,181,232,144,165,239,188,140,232,175,183,232,129,148,231,179,187,86,88,239,188,154,115,104,111,119,45,122,107,51,49,48,239,188,136,233,169,172,229,176,143,228,188,154,239,188,137,124,114))
       return
     end
     if faction~=license.faction then
-      activationStatus:SetText("|cffff3333激活码与当前阵营不匹配|r")
+      activationStatus:SetText(string.char(124,99,102,102,102,102,51,51,51,51,230,191,128,230,180,187,231,160,129,228,184,142,229,189,147,229,137,141,233,152,181,232,144,165,228,184,141,229,140,185,233,133,141,124,114))
       return
     end
     local realmType=CurrentRealmType()
     if not realmType then
-      activationStatus:SetText("|cffff3333无法识别当前服务器类型，请联系VX：show-zk310（马小会）|r")
+      activationStatus:SetText(string.char(124,99,102,102,102,102,51,51,51,51,230,151,160,230,179,149,232,175,134,229,136,171,229,189,147,229,137,141,230,156,141,229,138,161,229,153,168,231,177,187,229,158,139,239,188,140,232,175,183,232,129,148,231,179,187,86,88,239,188,154,115,104,111,119,45,122,107,51,49,48,239,188,136,233,169,172,229,176,143,228)..string.char(188,154,239,188,137,124,114))
       return
     end
     if realmType~=license.realmType then
-      activationStatus:SetText("|cffff3333激活码与当前服务器类型不匹配|r")
+      activationStatus:SetText(string.char(124,99,102,102,102,102,51,51,51,51,230,191,128,230,180,187,231,160,129,228,184,142,229,189,147,229,137,141,230,156,141,229,138,161,229,153,168,231,177,187,229,158,139,228,184,141,229,140,185,233,133,141,124,114))
       return
     end
   end
-  DB.licenses = type(DB.licenses) == "table" and DB.licenses or {}
+  DB.licenses = type(DB.licenses) == string.char(116,97,98,108,101) and DB.licenses or {}
   -- 只写入当前授权槽位，不覆盖账号内其他规则集/阵营的授权。
   DB.licenses[license.tier]={
     tier=license.tier,
     realmType=license.realmType,
     faction=license.faction,
-    activatedAt=type(time)=="function" and time() or 0,
+    activatedAt=type(time)==string.char(102,117,110,99,116,105,111,110) and time() or 0,
   }
   SaveDB()
-  activationStatus:SetText("|cff33ff66激活成功！|r")
+  activationStatus:SetText(string.char(124,99,102,102,51,51,102,102,54,54,230,191,128,230,180,187,230,136,144,229,138,159,239,188,129,124,114))
   activationFrame:Hide()
   if _G.AuctionHouseFrame and _G.AuctionHouseFrame.IsShown and _G.AuctionHouseFrame:IsShown() then
     ahIsOpen=true
@@ -282,8 +282,8 @@ local function ActivateLicense()
     if Refresh then Refresh() end
   end
 end
-activationButton:SetScript("OnClick",ActivateLicense)
-activationInput:SetScript("OnEnterPressed",function(self) self:ClearFocus(); ActivateLicense() end)
+activationButton:SetScript(string.char(79,110,67,108,105,99,107),ActivateLicense)
+activationInput:SetScript(string.char(79,110,69,110,116,101,114,80,114,101,115,115,101,100),function(self) self:ClearFocus(); ActivateLicense() end)
 
 local function PriceCap(item)
   if not item then return 0 end
@@ -304,36 +304,36 @@ end
 local function Money(v)
   v=math.max(0,math.floor(tonumber(v) or 0))
   local g,s,c=math.floor(v/10000),math.floor((v%10000)/100),v%100
-  if g>0 then return string.format("%dg %ds %dc",g,s,c) end
-  if s>0 then return string.format("%ds %dc",s,c) end
-  return string.format("%dc",c)
+  if g>0 then return string.format(string.char(37,100,103,32,37,100,115,32,37,100,99),g,s,c) end
+  if s>0 then return string.format(string.char(37,100,115,32,37,100,99),s,c) end
+  return string.format(string.char(37,100,99),c)
 end
 local function ItemName(id)
   if C_Item and C_Item.GetItemNameByID then local n=C_Item.GetItemNameByID(id); if n then return n end end
   if GetItemInfo then local n=GetItemInfo(id); if n then return n end end
-  return "物品ID "..tostring(id)
+  return string.char(231,137,169,229,147,129,73,68,32)..tostring(id)
 end
 -- 从客户端物品缓存读取真实物品图标；缓存尚未就绪时使用问号图标兜底。
 local function ItemIcon(id)
   id=tonumber(id)
   if not id then return "Interface\\Icons\\INV_Misc_QuestionMark" end
   local icon
-  if C_Item and type(C_Item.GetItemIconByID)=="function" then
+  if C_Item and type(C_Item.GetItemIconByID)==string.char(102,117,110,99,116,105,111,110) then
     local ok,value=pcall(C_Item.GetItemIconByID,id)
     if ok then icon=value end
   end
-  if not icon and type(GetItemIcon)=="function" then
+  if not icon and type(GetItemIcon)==string.char(102,117,110,99,116,105,111,110) then
     local ok,value=pcall(GetItemIcon,id)
     if ok then icon=value end
   end
-  if not icon and type(GetItemInfo)=="function" then
+  if not icon and type(GetItemInfo)==string.char(102,117,110,99,116,105,111,110) then
     local ok,_,_,_,_,_,_,_,_,value=pcall(GetItemInfo,id)
     if ok then icon=value end
   end
   return icon or "Interface\\Icons\\INV_Misc_QuestionMark"
 end
 local function Reset(msg,kind,immediateAutoScan)
-  state,activeItemID,candidate,quote="IDLE",nil,nil,nil; stateStarted=0
+  state,activeItemID,candidate,quote=string.char(73,68,76,69),nil,nil,nil; stateStarted=0
   -- 普通扫描结束仍按设置间隔继续；购买失败/超时可立即恢复扫描。
   if autoSniping and ahIsOpen then autoNextScanAt=GetTime()+(immediateAutoScan and 0 or autoInterval) end
   if msg then Say(msg,kind) end
@@ -345,8 +345,8 @@ local function SelectedItem()
 end
 local RefreshList
 local function Usable(b)
-  if not b or type(b.Click)~="function" then return false end
-  if b.IsObjectType and not b:IsObjectType("Button") then return false end
+  if not b or type(b.Click)~=string.char(102,117,110,99,116,105,111,110) then return false end
+  if b.IsObjectType and not b:IsObjectType(string.char(66,117,116,116,111,110)) then return false end
   if b.IsShown and not b:IsShown() then return false end
   if b.IsEnabled and not b:IsEnabled() then return false end
   return true
@@ -366,14 +366,14 @@ local function SearchEditBox()
   }
   for i=1,#candidates do
     local box=candidates[i]
-    if box and type(box.GetText)=="function" and type(box.SetText)=="function" then return box end
+    if box and type(box.GetText)==string.char(102,117,110,99,116,105,111,110) and type(box.SetText)==string.char(102,117,110,99,116,105,111,110) then return box end
   end
 end
 local function SearchText()
   local box=SearchEditBox()
   if box then
     local ok,value=pcall(box.GetText,box)
-    if ok and type(value)=="string" and value:match("%S") then return value end
+    if ok and type(value)==string.char(115,116,114,105,110,103) and value:match(string.char(37,83)) then return value end
   end
 end
 local function SetSearchText(value)
@@ -390,14 +390,14 @@ ResolveItemID=function(searchText)
   if not searchText then return nil end
   searchText=tostring(searchText)
   -- 完整物品链接是最可靠的来源。
-  local id=tonumber(searchText:match("|Hitem:(%d+)"))
+  local id=tonumber(searchText:match(string.char(124,72,105,116,101,109,58,40,37,100,43,41)))
   if id then return id end
   -- 不同客户端对 GetItemInfoInstant(name) 的支持不一致，依次尝试名称查询。
-  if type(GetItemInfoInstant)=="function" then
+  if type(GetItemInfoInstant)==string.char(102,117,110,99,116,105,111,110) then
     local ok,a=pcall(GetItemInfoInstant,searchText)
     if ok and tonumber(a) then return tonumber(a) end
   end
-  if C_Item and type(C_Item.GetItemInfoInstant)=="function" then
+  if C_Item and type(C_Item.GetItemInfoInstant)==string.char(102,117,110,99,116,105,111,110) then
     local ok,a=pcall(C_Item.GetItemInfoInstant,searchText)
     if ok and tonumber(a) then return tonumber(a) end
   end
@@ -406,10 +406,10 @@ ResolveItemID=function(searchText)
   local getSlots=bags and bags.GetContainerNumSlots
   local getID=bags and bags.GetContainerItemID
   local getLink=bags and bags.GetContainerItemLink
-  if type(getSlots)~="function" then getSlots=GetContainerNumSlots end
-  if type(getID)~="function" then getID=GetContainerItemID end
-  if type(getLink)~="function" then getLink=GetContainerItemLink end
-  if type(getSlots)=="function" and type(getID)=="function" then
+  if type(getSlots)~=string.char(102,117,110,99,116,105,111,110) then getSlots=GetContainerNumSlots end
+  if type(getID)~=string.char(102,117,110,99,116,105,111,110) then getID=GetContainerItemID end
+  if type(getLink)~=string.char(102,117,110,99,116,105,111,110) then getLink=GetContainerItemLink end
+  if type(getSlots)==string.char(102,117,110,99,116,105,111,110) and type(getID)==string.char(102,117,110,99,116,105,111,110) then
     for bag=0,NUM_BAG_SLOTS or 4 do
       local okSlots,count=pcall(getSlots,bag)
       if okSlots and tonumber(count) then
@@ -418,9 +418,9 @@ ResolveItemID=function(searchText)
           bagID=okID and tonumber(bagID) or nil
           if bagID then
             local bagName
-            if type(getLink)=="function" then
+            if type(getLink)==string.char(102,117,110,99,116,105,111,110) then
               local okLink,link=pcall(getLink,bag,slot)
-              if okLink and link then bagName=link:match("|h%[(.-)%]|h") end
+              if okLink and link then bagName=link:match(string.char(124,104,37,91,40,46,45,41,37,93,124,104)) end
             end
             if not bagName then bagName=ItemName(bagID) end
             if bagName and bagName==searchText then return bagID end
@@ -430,24 +430,24 @@ ResolveItemID=function(searchText)
     end
   end
   -- 最后尝试由缓存物品信息解析名称。
-  if type(GetItemInfo)=="function" then
+  if type(GetItemInfo)==string.char(102,117,110,99,116,105,111,110) then
     local ok,name,link=pcall(GetItemInfo,searchText)
     if ok then
-      local found=tonumber(link and link:match("|Hitem:(%d+)"))
+      local found=tonumber(link and link:match(string.char(124,72,105,116,101,109,58,40,37,100,43,41)))
       if found then return found end
     end
   end
   return nil
 end
 local function NameFromSearchText(searchText,id)
-  local name=searchText and tostring(searchText):match("|h%[(.-)%]|h")
+  local name=searchText and tostring(searchText):match(string.char(124,104,37,91,40,46,45,41,37,93,124,104))
   if name and name~="" then return name end
   return id and ItemName(id) or nil
 end
 local function Cheapest(id,minQuantity)
-  if not C_AuctionHouse or not C_AuctionHouse.GetNumCommoditySearchResults or not C_AuctionHouse.GetCommoditySearchResultInfo then return nil,"当前客户端缺少商品拍卖行查询接口。" end
+  if not C_AuctionHouse or not C_AuctionHouse.GetNumCommoditySearchResults or not C_AuctionHouse.GetCommoditySearchResultInfo then return nil,string.char(229,189,147,229,137,141,229,174,162,230,136,183,231,171,175,231,188,186,229,176,145,229,149,134,229,147,129,230,139,141,229,141,150,232,161,140,230,159,165,232,175,162,230,142,165,229,143,163,227,128,130) end
   local n=C_AuctionHouse.GetNumCommoditySearchResults(id) or 0
-  if n<1 then return nil,"当前搜索没有商品结果。" end
+  if n<1 then return nil,string.char(229,189,147,229,137,141,230,144,156,231,180,162,230,178,161,230,156,137,229,149,134,229,147,129,231,187,147,230,158,156,227,128,130) end
   local best
   for i=1,n do
     local info=C_AuctionHouse.GetCommoditySearchResultInfo(id,i)
@@ -461,46 +461,46 @@ local function Cheapest(id,minQuantity)
       end
     end
   end
-  if not best then return nil,"没有可购买的有效挂单。" end
+  if not best then return nil,string.char(230,178,161,230,156,137,229,143,175,232,180,173,228,185,176,231,154,132,230,156,137,230,149,136,230,140,130,229,141,149,227,128,130) end
   return best
 end
 local function SearchAuctionHouseUI(itemID,itemName)
   local ah=_G.AuctionHouseFrame
   local name=tostring(itemName or ItemName(itemID) or "")
   if not ah or not ah:IsShown() then
-    Say("已识别物品，但 AuctionHouseFrame 未显示；无法刷新拍卖行页面。")
+    Say(string.char(229,183,178,232,175,134,229,136,171,231,137,169,229,147,129,239,188,140,228,189,134,32,65,117,99,116,105,111,110,72,111,117,115,101,70,114,97,109,101,32,230,156,170,230,152,190,231,164,186,239,188,155,230,151,160,230,179,149,229,136,183,230,150,176,230,139,141,229,141,150,232,161,140,233,161,181,233,157,162,227)..string.char(128,130))
     return false
   end
   -- 先切换到购买/浏览页面。部分客户端在其他页签下 SearchBar 虽存在但不可用。
   if ah.SetDisplayMode and AuctionHouseFrameDisplayMode and AuctionHouseFrameDisplayMode.Buy then
     local ok,err=pcall(ah.SetDisplayMode,ah,AuctionHouseFrameDisplayMode.Buy)
-    if not ok then Say("切换拍卖行购买页面失败："..tostring(err)); return false end
+    if not ok then Say(string.char(229,136,135,230,141,162,230,139,141,229,141,150,232,161,140,232,180,173,228,185,176,233,161,181,233,157,162,229,164,177,232,180,165,239,188,154)..tostring(err)); return false end
   end
   local bar=ah.SearchBar
   if not bar then
-    Say("拍卖行购买页面没有 SearchBar；当前客户端 UI 结构与预期不同。")
+    Say(string.char(230,139,141,229,141,150,232,161,140,232,180,173,228,185,176,233,161,181,233,157,162,230,178,161,230,156,137,32,83,101,97,114,99,104,66,97,114,239,188,155,229,189,147,229,137,141,229,174,162,230,136,183,231,171,175,32,85,73,32,231,187,147,230,158,132,228,184,142,233,162,132,230,156,159,228,184,141,229,144,140)..string.char(227,128,130))
     return false
   end
   -- 优先调用 AuctionHouseFrame 的公开方法，再由搜索栏执行 StartSearch。
-  if type(ah.SetSearchText)=="function" then
+  if type(ah.SetSearchText)==string.char(102,117,110,99,116,105,111,110) then
     local ok,result=pcall(ah.SetSearchText,ah,name)
     if not ok or result==false then
-      Say("AuctionHouseFrame:SetSearchText 失败："..tostring(result))
+      Say(string.char(65,117,99,116,105,111,110,72,111,117,115,101,70,114,97,109,101,58,83,101,116,83,101,97,114,99,104,84,101,120,116,32,229,164,177,232,180,165,239,188,154)..tostring(result))
       return false
     end
-  elseif type(bar.SetSearchText)=="function" then
+  elseif type(bar.SetSearchText)==string.char(102,117,110,99,116,105,111,110) then
     local ok,err=pcall(bar.SetSearchText,bar,name)
-    if not ok then Say("SearchBar:SetSearchText 失败："..tostring(err)); return false end
-  elseif bar.SearchBox and type(bar.SearchBox.SetText)=="function" then
+    if not ok then Say(string.char(83,101,97,114,99,104,66,97,114,58,83,101,116,83,101,97,114,99,104,84,101,120,116,32,229,164,177,232,180,165,239,188,154)..tostring(err)); return false end
+  elseif bar.SearchBox and type(bar.SearchBox.SetText)==string.char(102,117,110,99,116,105,111,110) then
     bar.SearchBox:SetText(name)
   else
-    Say("拍卖行搜索栏没有可用的文字输入控件。")
+    Say(string.char(230,139,141,229,141,150,232,161,140,230,144,156,231,180,162,230,160,143,230,178,161,230,156,137,229,143,175,231,148,168,231,154,132,230,150,135,229,173,151,232,190,147,229,133,165,230,142,167,228,187,182,227,128,130))
     return false
   end
-  if type(bar.StartSearch)=="function" then
+  if type(bar.StartSearch)==string.char(102,117,110,99,116,105,111,110) then
     local ok,err=pcall(bar.StartSearch,bar)
-    if not ok then Say("SearchBar:StartSearch 调用失败："..tostring(err)); return false end
-    Say("已调用拍卖行界面搜索流程："..name.."。")
+    if not ok then Say(string.char(83,101,97,114,99,104,66,97,114,58,83,116,97,114,116,83,101,97,114,99,104,32,232,176,131,231,148,168,229,164,177,232,180,165,239,188,154)..tostring(err)); return false end
+    Say(string.char(229,183,178,232,176,131,231,148,168,230,139,141,229,141,150,232,161,140,231,149,140,233,157,162,230,144,156,231,180,162,230,181,129,231,168,139,239,188,154)..name..string.char(227,128,130))
     return true
   end
   -- 最后尝试真实搜索按钮的 OnClick，而不是只改变输入框内容。
@@ -514,29 +514,29 @@ local function SearchAuctionHouseUI(itemID,itemName)
     local button=buttons[i]
     if Usable(button) then
       local ok,err=pcall(button.Click,button)
-      if ok then Say("已触发拍卖行搜索按钮："..name.."。"); return true end
+      if ok then Say(string.char(229,183,178,232,167,166,229,143,145,230,139,141,229,141,150,232,161,140,230,144,156,231,180,162,230,140,137,233,146,174,239,188,154)..name..string.char(227,128,130)); return true end
     end
   end
-  Say("搜索文字已填入，但找不到 StartSearch 或可用搜索按钮；未能确认页面刷新。")
+  Say(string.char(230,144,156,231,180,162,230,150,135,229,173,151,229,183,178,229,161,171,229,133,165,239,188,140,228,189,134,230,137,190,228,184,141,229,136,176,32,83,116,97,114,116,83,101,97,114,99,104,32,230,136,150,229,143,175,231,148,168,230,144,156,231,180,162,230,140,137,233,146,174,239,188,155,230,156,170,232,131,189,231)..string.char(161,174,232,174,164,233,161,181,233,157,162,229,136,183,230,150,176,227,128,130))
   return false
 end
 local function SearchAuctionItem(itemID,forSniping)
   local api=C_AuctionHouse
-  if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
-    Say("当前客户端没有可用的原生拍卖行搜索 API。"); return false
+  if not api or type(api.SendSearchQuery)~=string.char(102,117,110,99,116,105,111,110) or type(api.MakeItemKey)~=string.char(102,117,110,99,116,105,111,110) then
+    Say(string.char(229,189,147,229,137,141,229,174,162,230,136,183,231,171,175,230,178,161,230,156,137,229,143,175,231,148,168,231,154,132,229,142,159,231,148,159,230,139,141,229,141,150,232,161,140,230,144,156,231,180,162,32,65,80,73,227,128,130)); return false
   end
   itemID=tonumber(itemID)
-  if not itemID or itemID<=0 then Say("无法搜索：物品 ID 无效。"); return false end
+  if not itemID or itemID<=0 then Say(string.char(230,151,160,230,179,149,230,144,156,231,180,162,239,188,154,231,137,169,229,147,129,32,73,68,32,230,151,160,230,149,136,227,128,130)); return false end
   local okKey,itemKey=pcall(api.MakeItemKey,itemID)
   if not okKey or not itemKey then
-    if forSniping then Reset("创建物品搜索键失败："..tostring(itemKey))
-    else Say("创建物品搜索键失败："..tostring(itemKey)) end
+    if forSniping then Reset(string.char(229,136,155,229,187,186,231,137,169,229,147,129,230,144,156,231,180,162,233,148,174,229,164,177,232,180,165,239,188,154)..tostring(itemKey))
+    else Say(string.char(229,136,155,229,187,186,231,137,169,229,147,129,230,144,156,231,180,162,233,148,174,229,164,177,232,180,165,239,188,154)..tostring(itemKey)) end
     return false
   end
   if forSniping then
     searchSequence=searchSequence+1
     searchStartedAt=GetTime()
-    state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
+    state,activeItemID,candidate,quote=string.char(87,65,73,84,95,82,69,83,85,76,84,83),nil,nil,nil
     stateStarted=searchStartedAt
   end
   -- 恢复传统原生搜索流程：RefreshCommoditySearchResults 在当前无限服客户端
@@ -544,9 +544,9 @@ local function SearchAuctionItem(itemID,forSniping)
   local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
   if not ok then
     if forSniping then
-      Reset("调用原生搜索 API 失败："..tostring(err))
+      Reset(string.char(232,176,131,231,148,168,229,142,159,231,148,159,230,144,156,231,180,162,32,65,80,73,32,229,164,177,232,180,165,239,188,154)..tostring(err))
     else
-      Say("调用原生拍卖行搜索失败："..tostring(err))
+      Say(string.char(232,176,131,231,148,168,229,142,159,231,148,159,230,139,141,229,141,150,232,161,140,230,144,156,231,180,162,229,164,177,232,180,165,239,188,154)..tostring(err))
     end
     return false
   end
@@ -559,12 +559,12 @@ local function RefreshAfterPurchaseFailure(itemID,message)
   local wasBrute=candidate and candidate.brute
   if wasBrute then
     local currentPrice=quote and tonumber(quote.unitPrice)
-    local priceText=currentPrice and (Money(currentPrice).."/个") or "暂无报价"
-    local reason=message or "购买失败"
+    local priceText=currentPrice and (Money(currentPrice)..string.char(47,228,184,170)) or string.char(230,154,130,230,151,160,230,138,165,228,187,183)
+    local reason=message or string.char(232,180,173,228,185,176,229,164,177,232,180,165)
     Reset(nil,nil,true)
-    Say("暴力失败 #" .. tostring(bruteRequestCount) .. "｜当前价：" .. priceText .. "｜" .. reason,"error")
+    Say(string.char(230,154,180,229,138,155,229,164,177,232,180,165,32,35) .. tostring(bruteRequestCount) .. string.char(239,189,156,229,189,147,229,137,141,228,187,183,239,188,154) .. priceText .. string.char(239,189,156) .. reason,string.char(101,114,114,111,114))
   else
-    Reset(message,"error",true)
+    Reset(message,string.char(101,114,114,111,114),true)
   end
   -- 暴力模式不自动搜索：失败后等待下一次滚轮触发。
   if not wasBrute and ahIsOpen and itemID then
@@ -576,15 +576,15 @@ local function StartSearch(selected)
   SearchAuctionItem(selected.itemID,true)
 end
 local function Buy(selected)
-  if not selected then Reset("当前没有选中的狙击目标。","error"); return end
-  if not candidate or state~="READY" then
-    Reset("当前没有可用的低价候选，请重新搜索。","error")
+  if not selected then Reset(string.char(229,189,147,229,137,141,230,178,161,230,156,137,233,128,137,228,184,173,231,154,132,231,139,153,229,135,187,231,155,174,230,160,135,227,128,130),string.char(101,114,114,111,114)); return end
+  if not candidate or state~=string.char(82,69,65,68,89) then
+    Reset(string.char(229,189,147,229,137,141,230,178,161,230,156,137,229,143,175,231,148,168,231,154,132,228,189,142,228,187,183,229,128,153,233,128,137,239,188,140,232,175,183,233,135,141,230,150,176,230,144,156,231,180,162,227,128,130),string.char(101,114,114,111,114))
     return
   end
   if tonumber(candidate.itemID)~=tonumber(selected.itemID)
     or tonumber(activeItemID)~=tonumber(selected.itemID)
     or tonumber(candidate.searchSequence)~=tonumber(searchSequence) then
-    Reset("当前低价候选不是选中目标，已放弃购买。","error")
+    Reset(string.char(229,189,147,229,137,141,228,189,142,228,187,183,229,128,153,233,128,137,228,184,141,230,152,175,233,128,137,228,184,173,231,155,174,230,160,135,239,188,140,229,183,178,230,148,190,229,188,131,232,180,173,228,185,176,227,128,130),string.char(101,114,114,111,114))
     return
   end
   -- 使用搜索结果返回时记录的挂单，不再二次扫描/重新搜索。
@@ -593,33 +593,33 @@ local function Buy(selected)
     if autoSniping then
       Reset()
     else
-      Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
+      Reset(string.char(228,189,142,228,187,183,231,187,147,230,158,156,229,183,178,232,191,135,230,156,159,239,188,136,232,182,133,232,191,135,32,49,46,53,32,231,167,146,239,188,137,239,188,140,232,175,183,233,135,141,230,150,176,230,144,156,231,180,162,227,128,130),string.char(101,114,114,111,114))
     end
     return
   end
   local cap=PriceCap(selected)
-  if cap<=0 then Reset("请先为当前清单物品设置大于 0 的最高单价。","error"); return end
+  if cap<=0 then Reset(string.char(232,175,183,229,133,136,228,184,186,229,189,147,229,137,141,230,184,133,229,141,149,231,137,169,229,147,129,232,174,190,231,189,174,229,164,167,228,186,142,32,48,32,231,154,132,230,156,128,233,171,152,229,141,149,228,187,183,227,128,130),string.char(101,114,114,111,114)); return end
   if cap~=tonumber(candidate.cap) or tonumber(candidate.listedUnitPrice)>=cap then
-    Reset("最高限价已变化或候选价格不再符合条件，请重新搜索。","error")
+    Reset(string.char(230,156,128,233,171,152,233,153,144,228,187,183,229,183,178,229,143,152,229,140,150,230,136,150,229,128,153,233,128,137,228,187,183,230,160,188,228,184,141,229,134,141,231,172,166,229,144,136,230,157,161,228,187,182,239,188,140,232,175,183,233,135,141,230,150,176,230,144,156,231,180,162,227,128,130),string.char(101,114,114,111,114))
     return
   end
   local requestAt=GetTime()
   local foundAt=tonumber(candidate.foundAt) or requestAt
   local requestDelay=math.max(0,requestAt-foundAt)
-  state,stateStarted="BUYING",requestAt
+  state,stateStarted=string.char(66,85,89,73,78,71),requestAt
   candidate.buyStartedAt=requestAt
   local failedItemID=candidate.itemID
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
-  if not ok then RefreshAfterPurchaseFailure(failedItemID,autoSniping and "购买请求失败，继续搜索。" or ("发起购买报价失败："..tostring(e))); return end
-  if not autoSniping then Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."，正在核对服务器报价。") end
+  if not ok then RefreshAfterPurchaseFailure(failedItemID,autoSniping and string.char(232,180,173,228,185,176,232,175,183,230,177,130,229,164,177,232,180,165,239,188,140,231,187,167,231,187,173,230,144,156,231,180,162,227,128,130) or (string.char(229,143,145,232,181,183,232,180,173,228,185,176,230,138,165,228,187,183,229,164,177,232,180,165,239,188,154)..tostring(e))); return end
+  if not autoSniping then Say(string.char(229,183,178,232,175,183,230,177,130,232,180,173,228,185,176,32)..ItemName(requestItemID)..string.char(32,195,151)..requestQuantity..string.char(239,188,140,230,173,163,229,156,168,230,160,184,229,175,185,230,156,141,229,138,161,229,153,168,230,138,165,228,187,183,227,128,130)) end
 end
 local function StartBrutePurchase(selected)
-  if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
+  if not selected then Say(string.char(230,154,180,229,138,155,230,168,161,229,188,143,239,188,154,232,175,183,229,133,136,229,156,168,231,139,153,229,135,187,230,184,133,229,141,149,228,184,173,233,128,137,228,184,173,231,155,174,230,160,135,227,128,130),string.char(101,114,114,111,114)); return end
   local cap=PriceCap(selected)
-  if cap<=0 then Say("暴力模式：请先设置大于 0 的最高单价。","error"); return end
-  if not C_AuctionHouse or type(C_AuctionHouse.StartCommoditiesPurchase)~="function" then
-    Say("当前客户端没有可用的商品购买接口。","error"); return
+  if cap<=0 then Say(string.char(230,154,180,229,138,155,230,168,161,229,188,143,239,188,154,232,175,183,229,133,136,232,174,190,231,189,174,229,164,167,228,186,142,32,48,32,231,154,132,230,156,128,233,171,152,229,141,149,228,187,183,227,128,130),string.char(101,114,114,111,114)); return end
+  if not C_AuctionHouse or type(C_AuctionHouse.StartCommoditiesPurchase)~=string.char(102,117,110,99,116,105,111,110) then
+    Say(string.char(229,189,147,229,137,141,229,174,162,230,136,183,231,171,175,230,178,161,230,156,137,229,143,175,231,148,168,231,154,132,229,149,134,229,147,129,232,180,173,228,185,176,230,142,165,229,143,163,227,128,130),string.char(101,114,114,111,114)); return
   end
   -- 不读取搜索结果，直接按预设数量请求服务器报价；仅由暴力模式滚轮硬件事件触发。
   searchSequence=searchSequence+1
@@ -631,47 +631,47 @@ local function StartBrutePurchase(selected)
     searchSequence=searchSequence, brute=true
   }
   quote=nil
-  state,stateStarted="BUYING",GetTime()
+  state,stateStarted=string.char(66,85,89,73,78,71),GetTime()
   bruteRequestCount=bruteRequestCount+1
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
-    RefreshAfterPurchaseFailure(candidate.itemID,"请求失败")
+    RefreshAfterPurchaseFailure(candidate.itemID,string.char(232,175,183,230,177,130,229,164,177,232,180,165))
     return
   end
 end
 local function Hotkey()
   if bruteMode then return end
   if not HasValidLicense() then ShowActivationUI(); return end
-  if not ahIsOpen then Say("收到右键操作，但拍卖行未打开。"); return end
+  if not ahIsOpen then Say(string.char(230,148,182,229,136,176,229,143,179,233,148,174,230,147,141,228,189,156,239,188,140,228,189,134,230,139,141,229,141,150,232,161,140,230,156,170,230,137,147,229,188,128,227,128,130)); return end
   local selected=SelectedItem()
-  if not selected then Say("狙击清单没有选中目标，右键不会执行搜索或购买。"); return end
-  if state=="IDLE" then
+  if not selected then Say(string.char(231,139,153,229,135,187,230,184,133,229,141,149,230,178,161,230,156,137,233,128,137,228,184,173,231,155,174,230,160,135,239,188,140,229,143,179,233,148,174,228,184,141,228,188,154,230,137,167,232,161,140,230,144,156,231,180,162,230,136,150,232,180,173,228,185,176,227,128,130)); return end
+  if state==string.char(73,68,76,69) then
     if bruteMode then StartBrutePurchase(selected) else StartSearch(selected) end
-  elseif state=="WAIT_RESULTS" then Say("搜索结果尚未返回，请稍候。")
-  elseif state=="READY" then Buy(selected)
-  elseif state=="BUYING" or state=="CONFIRMING" then
+  elseif state==string.char(87,65,73,84,95,82,69,83,85,76,84,83) then Say(string.char(230,144,156,231,180,162,231,187,147,230,158,156,229,176,154,230,156,170,232,191,148,229,155,158,239,188,140,232,175,183,231,168,141,229,128,153,227,128,130))
+  elseif state==string.char(82,69,65,68,89) then Buy(selected)
+  elseif state==string.char(66,85,89,73,78,71) or state==string.char(67,79,78,70,73,82,77,73,78,71) then
     -- 狙击过程中忽略重复右键，不重复请求购买。
     return
   end
 end
-local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
-key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
+local key=CreateFrame(string.char(66,117,116,116,111,110),string.char(65,72,76,105,103,104,116,110,105,110,103,83,110,105,112,101,114,72,111,116,107,101,121,66,117,116,116,111,110),UIParent)
+key:SetSize(1,1); key:SetPoint(string.char(84,79,80,76,69,70,84),UIParent,string.char(84,79,80,76,69,70,84),-100,100); key:RegisterForClicks(string.char(65,110,121,85,112)); key:SetScript(string.char(79,110,67,108,105,99,107),Hotkey); key:Show()
 local function BruteWheelPurchase()
   if not bruteMode or not ahIsOpen or not HasValidLicense() then return end
-  if state~="IDLE" then return end
+  if state~=string.char(73,68,76,69) then return end
   StartBrutePurchase(SelectedItem())
 end
-local wheelUpButton=CreateFrame("Button","AHLightningSniperWheelUpButton",UIParent)
-wheelUpButton:SetSize(1,1); wheelUpButton:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-110,110)
-wheelUpButton:RegisterForClicks("AnyUp"); wheelUpButton:SetScript("OnClick",BruteWheelPurchase); wheelUpButton:Show()
-local wheelDownButton=CreateFrame("Button","AHLightningSniperWheelDownButton",UIParent)
-wheelDownButton:SetSize(1,1); wheelDownButton:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-120,120)
-wheelDownButton:RegisterForClicks("AnyUp"); wheelDownButton:SetScript("OnClick",BruteWheelPurchase); wheelDownButton:Show()
+local wheelUpButton=CreateFrame(string.char(66,117,116,116,111,110),string.char(65,72,76,105,103,104,116,110,105,110,103,83,110,105,112,101,114,87,104,101,101,108,85,112,66,117,116,116,111,110),UIParent)
+wheelUpButton:SetSize(1,1); wheelUpButton:SetPoint(string.char(84,79,80,76,69,70,84),UIParent,string.char(84,79,80,76,69,70,84),-110,110)
+wheelUpButton:RegisterForClicks(string.char(65,110,121,85,112)); wheelUpButton:SetScript(string.char(79,110,67,108,105,99,107),BruteWheelPurchase); wheelUpButton:Show()
+local wheelDownButton=CreateFrame(string.char(66,117,116,116,111,110),string.char(65,72,76,105,103,104,116,110,105,110,103,83,110,105,112,101,114,87,104,101,101,108,68,111,119,110,66,117,116,116,111,110),UIParent)
+wheelDownButton:SetSize(1,1); wheelDownButton:SetPoint(string.char(84,79,80,76,69,70,84),UIParent,string.char(84,79,80,76,69,70,84),-120,120)
+wheelDownButton:RegisterForClicks(string.char(65,110,121,85,112)); wheelDownButton:SetScript(string.char(79,110,67,108,105,99,107),BruteWheelPurchase); wheelDownButton:Show()
 local bindingBruteMode=nil
 local function Bind(on)
-  if type(SetOverrideBindingClick)~="function" then return end
+  if type(SetOverrideBindingClick)~=string.char(102,117,110,99,116,105,111,110) then return end
   if bindingActive==on and (not on or bindingBruteMode==bruteMode) then return end
-  if type(ClearOverrideBindings)=="function" then pcall(ClearOverrideBindings,bindingOwner) end
+  if type(ClearOverrideBindings)==string.char(102,117,110,99,116,105,111,110) then pcall(ClearOverrideBindings,bindingOwner) end
   bindingActive=false
   bindingBruteMode=nil
   if on then
@@ -679,13 +679,13 @@ local function Bind(on)
     local ok,err
     if bruteMode then
       ok,err=pcall(function()
-        SetOverrideBindingClick(bindingOwner,true,"MOUSEWHEELUP","AHLightningSniperWheelUpButton","LeftButton")
-        SetOverrideBindingClick(bindingOwner,true,"MOUSEWHEELDOWN","AHLightningSniperWheelDownButton","LeftButton")
+        SetOverrideBindingClick(bindingOwner,true,string.char(77,79,85,83,69,87,72,69,69,76,85,80),string.char(65,72,76,105,103,104,116,110,105,110,103,83,110,105,112,101,114,87,104,101,101,108,85,112,66,117,116,116,111,110),string.char(76,101,102,116,66,117,116,116,111,110))
+        SetOverrideBindingClick(bindingOwner,true,string.char(77,79,85,83,69,87,72,69,69,76,68,79,87,78),string.char(65,72,76,105,103,104,116,110,105,110,103,83,110,105,112,101,114,87,104,101,101,108,68,111,119,110,66,117,116,116,111,110),string.char(76,101,102,116,66,117,116,116,111,110))
       end)
-      if not ok then Say("暴力模式滚轮绑定失败："..tostring(err)) end
+      if not ok then Say(string.char(230,154,180,229,138,155,230,168,161,229,188,143,230,187,154,232,189,174,231,187,145,229,174,154,229,164,177,232,180,165,239,188,154)..tostring(err)) end
     else
-      ok,err=pcall(SetOverrideBindingClick,bindingOwner,true,"BUTTON2","AHLightningSniperHotkeyButton","RightButton")
-      if not ok then Say("鼠标右键绑定失败："..tostring(err)) end
+      ok,err=pcall(SetOverrideBindingClick,bindingOwner,true,string.char(66,85,84,84,79,78,50),string.char(65,72,76,105,103,104,116,110,105,110,103,83,110,105,112,101,114,72,111,116,107,101,121,66,117,116,116,111,110),string.char(82,105,103,104,116,66,117,116,116,111,110))
+      if not ok then Say(string.char(233,188,160,230,160,135,229,143,179,233,148,174,231,187,145,229,174,154,229,164,177,232,180,165,239,188,154)..tostring(err)) end
     end
     bindingActive=ok and true or false
     bindingBruteMode=bruteMode
@@ -693,17 +693,17 @@ local function Bind(on)
 end
 
 
-local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
+local panel=CreateFrame(string.char(70,114,97,109,101),string.char(65,72,76,105,103,104,116,110,105,110,103,83,110,105,112,101,114,80,97,110,101,108),UIParent)
 panel:SetSize(560,570)
-panel:SetFrameStrata("DIALOG")
+panel:SetFrameStrata(string.char(68,73,65,76,79,71))
 panel:SetClampedToScreen(true)
 panel:EnableMouse(true)
 panel:SetMovable(true)
-panel:RegisterForDrag("LeftButton")
-panel:SetScript("OnDragStart",function(self) self:StartMoving() end)
+panel:RegisterForDrag(string.char(76,101,102,116,66,117,116,116,111,110))
+panel:SetScript(string.char(79,110,68,114,97,103,83,116,97,114,116),function(self) self:StartMoving() end)
 panel:Hide()
 -- 双重保险：任何代码路径尝试显示狙击主面板时，都必须先通过授权检查。
-panel:HookScript("OnShow",function(self)
+panel:HookScript(string.char(79,110,83,104,111,119),function(self)
   if not HasValidLicense() then
     self:Hide()
     Bind(false)
@@ -713,7 +713,7 @@ end)
 
 
 -- 显式铺满整个面板的底色纹理，避免客户端 SetBackdrop 不生效时只显示标题栏。
-local fullPanelBG=panel:CreateTexture(nil,"BACKGROUND")
+local fullPanelBG=panel:CreateTexture(nil,string.char(66,65,67,75,71,82,79,85,78,68))
 fullPanelBG:SetAllPoints(panel)
 fullPanelBG:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
 fullPanelBG:SetVertexColor(0.008,0.006,0.003,1)
@@ -731,49 +731,49 @@ if panel.SetBackdrop then
 end
 
 -- 标题栏
-local titleBar=panel:CreateTexture(nil,"BACKGROUND")
-titleBar:SetPoint("TOPLEFT",panel,"TOPLEFT",7,-7)
-titleBar:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-7,-7)
+local titleBar=panel:CreateTexture(nil,string.char(66,65,67,75,71,82,79,85,78,68))
+titleBar:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),7,-7)
+titleBar:SetPoint(string.char(84,79,80,82,73,71,72,84),panel,string.char(84,79,80,82,73,71,72,84),-7,-7)
 titleBar:SetHeight(48)
 titleBar:SetTexture("Interface\\Tooltips\\UI-Tooltip-Background")
 titleBar:SetVertexColor(0.22,0.15,0.045,0.95)
 
-local title=panel:CreateFontString(nil,"OVERLAY","GameFontNormalHuge")
-title:SetPoint("CENTER",titleBar,"CENTER",0,0)
-title:SetJustifyH("CENTER")
+local title=panel:CreateFontString(nil,string.char(79,86,69,82,76,65,89),string.char(71,97,109,101,70,111,110,116,78,111,114,109,97,108,72,117,103,101))
+title:SetPoint(string.char(67,69,78,84,69,82),titleBar,string.char(67,69,78,84,69,82),0,0)
+title:SetJustifyH(string.char(67,69,78,84,69,82))
 title:SetShadowColor(0,0,0,1)
 title:SetShadowOffset(1,-1)
-title:SetText("|cffffd45c马小慧拍卖行狙击枪|r  |cffd8c08aVX:show-zk310|r")
+title:SetText(string.char(124,99,102,102,102,102,100,52,53,99,233,169,172,229,176,143,230,133,167,230,139,141,229,141,150,232,161,140,231,139,153,229,135,187,230,158,170,124,114,32,32,124,99,102,102,100,56,99,48,56,97,86,88,58,115,104,111,119,45,122,107,51,49,48,124,114))
 
-local divider=panel:CreateTexture(nil,"ARTWORK")
+local divider=panel:CreateTexture(nil,string.char(65,82,84,87,79,82,75))
 divider:SetColorTexture(0.72,0.53,0.20,0.65)
-divider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-61)
-divider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-61)
+divider:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),15,-61)
+divider:SetPoint(string.char(84,79,80,82,73,71,72,84),panel,string.char(84,79,80,82,73,71,72,84),-15,-61)
 divider:SetHeight(1)
 
 -- 物品名称使用独立的深色边框框体，和金币/银币/铜币输入框严格同排。
-local priceItemBox=CreateFrame("Frame",nil,panel)
+local priceItemBox=CreateFrame(string.char(70,114,97,109,101),nil,panel)
 priceItemBox:SetSize(120,40)
-priceItemBox:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-82)
-local priceItemBG=priceItemBox:CreateTexture(nil,"BACKGROUND")
+priceItemBox:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),20,-82)
+local priceItemBG=priceItemBox:CreateTexture(nil,string.char(66,65,67,75,71,82,79,85,78,68))
 priceItemBG:SetAllPoints(priceItemBox)
 priceItemBG:SetTexture("Interface\\\\Tooltips\\\\UI-Tooltip-Background")
 priceItemBG:SetVertexColor(0.10,0.075,0.025,1)
-local priceItemBorder=priceItemBox:CreateTexture(nil,"BORDER")
-priceItemBorder:SetPoint("TOPLEFT",priceItemBox,"TOPLEFT",0,0)
-priceItemBorder:SetPoint("BOTTOMRIGHT",priceItemBox,"BOTTOMRIGHT",0,0)
+local priceItemBorder=priceItemBox:CreateTexture(nil,string.char(66,79,82,68,69,82))
+priceItemBorder:SetPoint(string.char(84,79,80,76,69,70,84),priceItemBox,string.char(84,79,80,76,69,70,84),0,0)
+priceItemBorder:SetPoint(string.char(66,79,84,84,79,77,82,73,71,72,84),priceItemBox,string.char(66,79,84,84,79,77,82,73,71,72,84),0,0)
 priceItemBorder:SetTexture("Interface\\\\Tooltips\\\\UI-Tooltip-Border")
 priceItemBorder:SetVertexColor(0.78,0.58,0.20,0.9)
-local priceItemIcon=priceItemBox:CreateTexture(nil,"ARTWORK")
+local priceItemIcon=priceItemBox:CreateTexture(nil,string.char(65,82,84,87,79,82,75))
 priceItemIcon:SetSize(40,40)
-priceItemIcon:SetPoint("LEFT",priceItemBox,"LEFT",5,0)
+priceItemIcon:SetPoint(string.char(76,69,70,84),priceItemBox,string.char(76,69,70,84),5,0)
 priceItemIcon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
-local priceItemName=priceItemBox:CreateFontString(nil,"OVERLAY","GameFontHighlightLarge")
-priceItemName:SetPoint("LEFT",priceItemBox,"LEFT",50,0)
-priceItemName:SetPoint("RIGHT",priceItemBox,"RIGHT",-4,0)
-priceItemName:SetJustifyH("CENTER")
+local priceItemName=priceItemBox:CreateFontString(nil,string.char(79,86,69,82,76,65,89),string.char(71,97,109,101,70,111,110,116,72,105,103,104,108,105,103,104,116,76,97,114,103,101))
+priceItemName:SetPoint(string.char(76,69,70,84),priceItemBox,string.char(76,69,70,84),50,0)
+priceItemName:SetPoint(string.char(82,73,71,72,84),priceItemBox,string.char(82,73,71,72,84),-4,0)
+priceItemName:SetJustifyH(string.char(67,69,78,84,69,82))
 priceItemName:SetWordWrap(false)
-priceItemName:SetText("|cffd8c28a待添加物品|r")
+priceItemName:SetText(string.char(124,99,102,102,100,56,99,50,56,97,229,190,133,230,183,187,229,138,160,231,137,169,229,147,129,124,114))
 
 local function UpdatePriceItemName()
   local id=tonumber(currentSearchItemID)
@@ -781,15 +781,15 @@ local function UpdatePriceItemName()
   if id then
     local name=currentSearchItemName or (item and item.name) or ItemName(id)
     priceItemIcon:SetTexture(ItemIcon(id))
-    priceItemName:SetText("|cffffd45c"..tostring(name).."|r")
+    priceItemName:SetText(string.char(124,99,102,102,102,102,100,52,53,99)..tostring(name)..string.char(124,114))
   else
     item=SelectedItem()
     if item then
       priceItemIcon:SetTexture(ItemIcon(item.itemID))
-      priceItemName:SetText("|cffffd45c"..tostring(item.name or ItemName(item.itemID)).."|r")
+      priceItemName:SetText(string.char(124,99,102,102,102,102,100,52,53,99)..tostring(item.name or ItemName(item.itemID))..string.char(124,114))
     else
       priceItemIcon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
-      priceItemName:SetText("|cffd8c28a待添加物品|r")
+      priceItemName:SetText(string.char(124,99,102,102,100,56,99,50,56,97,229,190,133,230,183,187,229,138,160,231,137,169,229,147,129,124,114))
     end
   end
 end
@@ -810,9 +810,9 @@ local function SyncSearchItem()
     -- 只要搜索框内容发生变化且能精确解析出物品 ID，就直接调用拍卖行原生搜索栏。
     -- 普通未识别的输入（例如正在输入的半截文字）不会触发搜索。
     local plainName=currentSearchItemName or ItemName(id)
-    if state~="IDLE" then Reset("搜索物品已切换，旧的狙击流程已重置。") end
+    if state~=string.char(73,68,76,69) then Reset(string.char(230,144,156,231,180,162,231,137,169,229,147,129,229,183,178,229,136,135,230,141,162,239,188,140,230,151,167,231,154,132,231,139,153,229,135,187,230,181,129,231,168,139,229,183,178,233,135,141,231,189,174,227,128,130)) end
     -- 如果输入的是完整物品链接，先规范成纯名称；纯名称则不再重复改写搜索框。
-    if searchText and tostring(searchText):match("|Hitem:%d+") then
+    if searchText and tostring(searchText):match(string.char(124,72,105,116,101,109,58,37,100,43)) then
       SetSearchText(plainName)
       lastSearchText=plainName
     end
@@ -823,44 +823,44 @@ local function SyncSearchItem()
 end
 
 local function MoneyBox(name,label,x,value)
-  local e=CreateFrame("EditBox",name,panel,"InputBoxTemplate")
+  local e=CreateFrame(string.char(69,100,105,116,66,111,120),name,panel,string.char(73,110,112,117,116,66,111,120,84,101,109,112,108,97,116,101))
   e:SetSize(72,28)
-  e:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-88)
+  e:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),x,-88)
   e:SetAutoFocus(false)
   e:SetNumeric(true)
   e:SetMaxLetters(7)
   e:SetFontObject(GameFontHighlightLarge)
   e:SetText(tostring(value or 0))
   e:SetTextInsets(8,8,0,0)
-  e:SetScript("OnEnterPressed",function(self) self:ClearFocus() end)
-  e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+  e:SetScript(string.char(79,110,69,110,116,101,114,80,114,101,115,115,101,100),function(self) self:ClearFocus() end)
+  e:SetScript(string.char(79,110,69,115,99,97,112,101,80,114,101,115,115,101,100),function(self) self:ClearFocus() end)
 
   -- 标签锚定在输入框上方，避免固定坐标造成文字悬空或贴边。
-  local l=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-  l:SetPoint("BOTTOMLEFT",e,"TOPLEFT",0,3)
+  local l=panel:CreateFontString(nil,string.char(79,86,69,82,76,65,89),string.char(71,97,109,101,70,111,110,116,72,105,103,104,108,105,103,104,116))
+  l:SetPoint(string.char(66,79,84,84,79,77,76,69,70,84),e,string.char(84,79,80,76,69,70,84),0,3)
   l:SetWidth(72)
-  l:SetJustifyH("CENTER")
+  l:SetJustifyH(string.char(67,69,78,84,69,82))
   l:SetText(label)
   l:SetTextColor(1,0.84,0.42)
 end
 
-MoneyBox("AHLS_GoldBox","金币",150,DB.gold or 0)
-MoneyBox("AHLS_SilverBox","银币",240,DB.silver or 0)
-MoneyBox("AHLS_CopperBox","铜币",330,DB.copper or 0)
+MoneyBox(string.char(65,72,76,83,95,71,111,108,100,66,111,120),string.char(233,135,145,229,184,129),150,DB.gold or 0)
+MoneyBox(string.char(65,72,76,83,95,83,105,108,118,101,114,66,111,120),string.char(233,147,182,229,184,129),240,DB.silver or 0)
+MoneyBox(string.char(65,72,76,83,95,67,111,112,112,101,114,66,111,120),string.char(233,147,156,229,184,129),330,DB.copper or 0)
 
 -- 狙击清单：从拍卖行原生商品搜索结果取得 itemID，保存后狙击阶段只使用 ID，不做名称解析或网络查询。
-local listTitle=panel:CreateFontString(nil,"OVERLAY","GameFontNormal")
-listTitle:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-122)
-listTitle:SetText("狙击清单")
+local listTitle=panel:CreateFontString(nil,string.char(79,86,69,82,76,65,89),string.char(71,97,109,101,70,111,110,116,78,111,114,109,97,108))
+listTitle:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),20,-122)
+listTitle:SetText(string.char(231,139,153,229,135,187,230,184,133,229,141,149))
 listTitle:SetTextColor(1,0.84,0.42)
-searchPreviewText=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-searchPreviewText:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-139)
-searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别|r")
+searchPreviewText=panel:CreateFontString(nil,string.char(79,86,69,82,76,65,89),string.char(71,97,109,101,70,111,110,116,72,105,103,104,108,105,103,104,116,83,109,97,108,108))
+searchPreviewText:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),20,-139)
+searchPreviewText:SetText(string.char(124,99,102,102,97,97,97,97,97,97,229,189,147,229,137,141,230,144,156,231,180,162,231,137,169,229,147,129,239,188,154,230,156,170,232,175,134,229,136,171,124,114))
 searchPreviewText:SetTextColor(0.78,0.76,0.70)
-local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
-listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
+local listArea=CreateFrame(string.char(83,99,114,111,108,108,70,114,97,109,101),nil,panel,string.char(85,73,80,97,110,101,108,83,99,114,111,108,108,70,114,97,109,101,84,101,109,112,108,97,116,101))
+listArea:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),18,-155)
 listArea:SetSize(524,177)
-local listContent=CreateFrame("Frame",nil,listArea)
+local listContent=CreateFrame(string.char(70,114,97,109,101),nil,listArea)
 listContent:SetSize(500,177)
 listArea:SetScrollChild(listContent)
 SetPriceBoxes=function(g,s,c)
@@ -873,19 +873,19 @@ RefreshList=function()
   UpdatePriceItemName()
   listContent:SetHeight(math.max(177,#DB.items*20))
   for i,item in ipairs(DB.items) do
-    local row=CreateFrame("Button",nil,listContent)
-    row:SetSize(500,19); row:SetPoint("TOPLEFT",listContent,"TOPLEFT",0,-((i-1)*20))
+    local row=CreateFrame(string.char(66,117,116,116,111,110),nil,listContent)
+    row:SetSize(500,19); row:SetPoint(string.char(84,79,80,76,69,70,84),listContent,string.char(84,79,80,76,69,70,84),0,-((i-1)*20))
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
-    local icon=row:CreateTexture(nil,"ARTWORK")
+    local icon=row:CreateTexture(nil,string.char(65,82,84,87,79,82,75))
     icon:SetSize(16,16)
-    icon:SetPoint("LEFT",row,"LEFT",5,0)
+    icon:SetPoint(string.char(76,69,70,84),row,string.char(76,69,70,84),5,0)
     icon:SetTexture(ItemIcon(item.itemID))
-    local label=row:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-    label:SetPoint("LEFT",row,"LEFT",26,0); label:SetJustifyH("LEFT"); label:SetWidth(474)
+    local label=row:CreateFontString(nil,string.char(79,86,69,82,76,65,89),string.char(71,97,109,101,70,111,110,116,72,105,103,104,108,105,103,104,116,83,109,97,108,108))
+    label:SetPoint(string.char(76,69,70,84),row,string.char(76,69,70,84),26,0); label:SetJustifyH(string.char(76,69,70,84)); label:SetWidth(474)
     local g,si,c=SplitMoney(PriceCap(item))
-    local mark=(selectedID==tonumber(item.itemID)) and "|cff33ff66[当前目标]|r " or "|cff999999[选择]|r "
-    label:SetText(mark..tostring(item.name or ("物品ID "..item.itemID)).."  |cffffd45c最高 "..g.."金 "..si.."银 "..c.."铜|r")
-    row:SetScript("OnClick",function()
+    local mark=(selectedID==tonumber(item.itemID)) and string.char(124,99,102,102,51,51,102,102,54,54,91,229,189,147,229,137,141,231,155,174,230,160,135,93,124,114,32) or string.char(124,99,102,102,57,57,57,57,57,57,91,233,128,137,230,139,169,93,124,114,32)
+    label:SetText(mark..tostring(item.name or (string.char(231,137,169,229,147,129,73,68,32)..item.itemID))..string.char(32,32,124,99,102,102,102,102,100,52,53,99,230,156,128,233,171,152,32)..g..string.char(233,135,145,32)..si..string.char(233,147,182,32)..c..string.char(233,147,156,124,114))
+    row:SetScript(string.char(79,110,67,108,105,99,107),function()
       if tonumber(DB.selectedItemID)==tonumber(item.itemID) then
         DB.selectedItemID=nil
       else
@@ -899,7 +899,7 @@ RefreshList=function()
         SetPriceBoxes(item.gold,item.silver,item.copper)
       end
       UpdatePriceItemName()
-      if state~="IDLE" then Reset("狙击目标已切换，当前流程已安全重置。") end
+      if state~=string.char(73,68,76,69) then Reset(string.char(231,139,153,229,135,187,231,155,174,230,160,135,229,183,178,229,136,135,230,141,162,239,188,140,229,189,147,229,137,141,230,181,129,231,168,139,229,183,178,229,174,137,229,133,168,233,135,141,231,189,174,227,128,130)) end
       RefreshList()
     end)
     table.insert(listRows,row)
@@ -908,21 +908,21 @@ RefreshList=function()
     local id=tonumber(currentSearchItemID)
     local item=id and FindListItem(id)
     if id then
-      searchPreviewText:SetText("|cffaaaaaa当前搜索："..tostring(currentSearchItemName or (item and item.name) or ItemName(id)).."  |r"..(item and "|cff33ff66清单已收录|r" or "|cffffd45c尚未收录，价格为 0|r"))
+      searchPreviewText:SetText(string.char(124,99,102,102,97,97,97,97,97,97,229,189,147,229,137,141,230,144,156,231,180,162,239,188,154)..tostring(currentSearchItemName or (item and item.name) or ItemName(id))..string.char(32,32,124,114)..(item and string.char(124,99,102,102,51,51,102,102,54,54,230,184,133,229,141,149,229,183,178,230,148,182,229,189,149,124,114) or string.char(124,99,102,102,102,102,100,52,53,99,229,176,154,230,156,170,230,148,182,229,189,149,239,188,140,228,187,183,230,160,188,228,184,186,32,48,124,114)))
     else
-      searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别（请 Shift+左键放入物品链接）|r")
+      searchPreviewText:SetText(string.char(124,99,102,102,97,97,97,97,97,97,229,189,147,229,137,141,230,144,156,231,180,162,231,137,169,229,147,129,239,188,154,230,156,170,232,175,134,229,136,171,239,188,136,232,175,183,32,83,104,105,102,116,43,229,183,166,233,148,174,230,148,190,229,133,165,231,137,169,229,147,129,233,147,190,230,142,165,239,188,137)..string.char(124,114))
     end
   end
 end
-local setMaximumPrice=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+local setMaximumPrice=CreateFrame(string.char(66,117,116,116,111,110),nil,panel,string.char(85,73,80,97,110,101,108,66,117,116,116,111,110,84,101,109,112,108,97,116,101))
 setMaximumPrice:SetSize(112,28)
-setMaximumPrice:SetPoint("TOPLEFT",panel,"TOPLEFT",420,-76)
-setMaximumPrice:SetText("设置最高价格")
-setMaximumPrice:SetScript("OnClick",function()
+setMaximumPrice:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),420,-76)
+setMaximumPrice:SetText(string.char(232,174,190,231,189,174,230,156,128,233,171,152,228,187,183,230,160,188))
+setMaximumPrice:SetScript(string.char(79,110,67,108,105,99,107),function()
   local searchText=SearchText()
   local id=ResolveItemID(searchText)
-  if not id and searchText and searchText:match("%S") then id=tonumber(currentSearchItemID) end
-  if not id or id<=0 then Say("无法识别搜索框物品 ID。请先 Shift+左键物品，让插件识别物品。"); return end
+  if not id and searchText and searchText:match(string.char(37,83)) then id=tonumber(currentSearchItemID) end
+  if not id or id<=0 then Say(string.char(230,151,160,230,179,149,232,175,134,229,136,171,230,144,156,231,180,162,230,161,134,231,137,169,229,147,129,32,73,68,227,128,130,232,175,183,229,133,136,32,83,104,105,102,116,43,229,183,166,233,148,174,231,137,169,229,147,129,239,188,140,232,174,169,230,143,146,228,187,182,232,175,134,229,136,171,231,137,169,229)..string.char(147,129,227,128,130)); return end
   local g=tonumber(_G.AHLS_GoldBox:GetText()) or 0
   local si=tonumber(_G.AHLS_SilverBox:GetText()) or 0
   local copper=tonumber(_G.AHLS_CopperBox:GetText()) or 0
@@ -932,106 +932,106 @@ setMaximumPrice:SetScript("OnClick",function()
     item.name=NameFromSearchText(searchText,id) or item.name or ItemName(id)
     DB.selectedItemID=id
     SaveDB()
-    if state~="IDLE" then Reset("最高价格已修改，当前狙击流程已重置。") end
+    if state~=string.char(73,68,76,69) then Reset(string.char(230,156,128,233,171,152,228,187,183,230,160,188,229,183,178,228,191,174,230,148,185,239,188,140,229,189,147,229,137,141,231,139,153,229,135,187,230,181,129,231,168,139,229,183,178,233,135,141,231,189,174,227,128,130)) end
     RefreshList()
-    Say("已设置 "..item.name.." 的最高单价："..Money(PriceCap(item)).."。")
+    Say(string.char(229,183,178,232,174,190,231,189,174,32)..item.name..string.char(32,231,154,132,230,156,128,233,171,152,229,141,149,228,187,183,239,188,154)..Money(PriceCap(item))..string.char(227,128,130))
   else
     item={itemID=id,name=NameFromSearchText(searchText,id) or ItemName(id),gold=g,silver=si,copper=copper}
     table.insert(DB.items,item)
     DB.selectedItemID=id
     SaveDB()
-    if state~="IDLE" then Reset("狙击清单已更新，当前流程已重置。") end
+    if state~=string.char(73,68,76,69) then Reset(string.char(231,139,153,229,135,187,230,184,133,229,141,149,229,183,178,230,155,180,230,150,176,239,188,140,229,189,147,229,137,141,230,181,129,231,168,139,229,183,178,233,135,141,231,189,174,227,128,130)) end
     RefreshList()
-    Say("已添加 "..item.name.."，最高单价："..Money(PriceCap(item)).."。")
+    Say(string.char(229,183,178,230,183,187,229,138,160,32)..item.name..string.char(239,188,140,230,156,128,233,171,152,229,141,149,228,187,183,239,188,154)..Money(PriceCap(item))..string.char(227,128,130))
   end
 end)
-local deleteItem=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-deleteItem:SetSize(82,27); deleteItem:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-358)
-deleteItem:SetText("删除选中")
-deleteItem:SetScript("OnClick",function()
+local deleteItem=CreateFrame(string.char(66,117,116,116,111,110),nil,panel,string.char(85,73,80,97,110,101,108,66,117,116,116,111,110,84,101,109,112,108,97,116,101))
+deleteItem:SetSize(82,27); deleteItem:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),20,-358)
+deleteItem:SetText(string.char(229,136,160,233,153,164,233,128,137,228,184,173))
+deleteItem:SetScript(string.char(79,110,67,108,105,99,107),function()
   local _,index=SelectedItem()
-  if not index then Say("请先选中要删除的清单项目。"); return end
+  if not index then Say(string.char(232,175,183,229,133,136,233,128,137,228,184,173,232,166,129,229,136,160,233,153,164,231,154,132,230,184,133,229,141,149,233,161,185,231,155,174,227,128,130)); return end
   local name=DB.items[index].name or tostring(DB.items[index].itemID)
   table.remove(DB.items,index); DB.selectedItemID=nil
   SaveDB()
   UpdatePriceItemName()
-  if state~="IDLE" then Reset("清单项目已删除，当前流程已重置。") end
-  RefreshList(); Say("已从狙击清单删除："..name)
+  if state~=string.char(73,68,76,69) then Reset(string.char(230,184,133,229,141,149,233,161,185,231,155,174,229,183,178,229,136,160,233,153,164,239,188,140,229,189,147,229,137,141,230,181,129,231,168,139,229,183,178,233,135,141,231,189,174,227,128,130)) end
+  RefreshList(); Say(string.char(229,183,178,228,187,142,231,139,153,229,135,187,230,184,133,229,141,149,229,136,160,233,153,164,239,188,154)..name)
 end)
-local saveItem=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-saveItem:SetSize(112,27); saveItem:SetPoint("LEFT",deleteItem,"RIGHT",8,0)
-saveItem:SetText("保存选中价格")
-saveItem:SetScript("OnClick",function()
+local saveItem=CreateFrame(string.char(66,117,116,116,111,110),nil,panel,string.char(85,73,80,97,110,101,108,66,117,116,116,111,110,84,101,109,112,108,97,116,101))
+saveItem:SetSize(112,27); saveItem:SetPoint(string.char(76,69,70,84),deleteItem,string.char(82,73,71,72,84),8,0)
+saveItem:SetText(string.char(228,191,157,229,173,152,233,128,137,228,184,173,228,187,183,230,160,188))
+saveItem:SetScript(string.char(79,110,67,108,105,99,107),function()
   local item=SelectedItem()
-  if not item then Say("请先选中要修改价格的清单项目。"); return end
+  if not item then Say(string.char(232,175,183,229,133,136,233,128,137,228,184,173,232,166,129,228,191,174,230,148,185,228,187,183,230,160,188,231,154,132,230,184,133,229,141,149,233,161,185,231,155,174,227,128,130)); return end
   item.gold=tonumber(_G.AHLS_GoldBox:GetText()) or 0
   item.silver=tonumber(_G.AHLS_SilverBox:GetText()) or 0
   item.copper=tonumber(_G.AHLS_CopperBox:GetText()) or 0
   SaveDB()
-  RefreshList(); Say("已更新 "..tostring(item.name).." 的最高单价："..Money(PriceCap(item)))
+  RefreshList(); Say(string.char(229,183,178,230,155,180,230,150,176,32)..tostring(item.name)..string.char(32,231,154,132,230,156,128,233,171,152,229,141,149,228,187,183,239,188,154)..Money(PriceCap(item)))
 end)
 
 -- 自动搜索模式：插件持续搜索；发现低于最高限价的商品后等待用户右键发起购买。
 local function UpdateAutoControls()
-  if autoButton then autoButton:SetText(autoSniping and "停止自动搜索" or "自动搜索") end
-  if intervalButton then intervalButton:SetText(string.format("间隔：%.1f秒",autoInterval)) end
+  if autoButton then autoButton:SetText(autoSniping and string.char(229,129,156,230,173,162,232,135,170,229,138,168,230,144,156,231,180,162) or string.char(232,135,170,229,138,168,230,144,156,231,180,162)) end
+  if intervalButton then intervalButton:SetText(string.format(string.char(233,151,180,233,154,148,239,188,154,37,46,49,102,231,167,146),autoInterval)) end
 end
 local function StopAutoSniping(message)
   autoSniping=false
-  if state=="WAIT_RESULTS" or state=="READY" then Reset() end
+  if state==string.char(87,65,73,84,95,82,69,83,85,76,84,83) or state==string.char(82,69,65,68,89) then Reset() end
   UpdateAutoControls()
   if message then Say(message) end
 end
 local function StartAutoSniping()
-  if bruteMode then Say("请先关闭暴力模式，再启动自动搜索。","error"); return end
+  if bruteMode then Say(string.char(232,175,183,229,133,136,229,133,179,233,151,173,230,154,180,229,138,155,230,168,161,229,188,143,239,188,140,229,134,141,229,144,175,229,138,168,232,135,170,229,138,168,230,144,156,231,180,162,227,128,130),string.char(101,114,114,111,114)); return end
   local selected=SelectedItem()
-  if not selected then Say("请先在狙击清单中选中一个目标。"); return end
-  if PriceCap(selected)<=0 then Say("请先为当前目标设置大于 0 的最高单价。"); return end
-  if not ahIsOpen then Say("请先打开拍卖行。"); return end
+  if not selected then Say(string.char(232,175,183,229,133,136,229,156,168,231,139,153,229,135,187,230,184,133,229,141,149,228,184,173,233,128,137,228,184,173,228,184,128,228,184,170,231,155,174,230,160,135,227,128,130)); return end
+  if PriceCap(selected)<=0 then Say(string.char(232,175,183,229,133,136,228,184,186,229,189,147,229,137,141,231,155,174,230,160,135,232,174,190,231,189,174,229,164,167,228,186,142,32,48,32,231,154,132,230,156,128,233,171,152,229,141,149,228,187,183,227,128,130)); return end
+  if not ahIsOpen then Say(string.char(232,175,183,229,133,136,230,137,147,229,188,128,230,139,141,229,141,150,232,161,140,227,128,130)); return end
   autoSniping=true
   autoNextScanAt=GetTime()
   UpdateAutoControls()
 
 end
-autoButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+autoButton=CreateFrame(string.char(66,117,116,116,111,110),nil,panel,string.char(85,73,80,97,110,101,108,66,117,116,116,111,110,84,101,109,112,108,97,116,101))
 autoButton:SetSize(112,27)
-autoButton:SetPoint("TOPLEFT",panel,"TOPLEFT",390,-358)
-autoButton:SetScript("OnClick",function()
-  if autoSniping then StopAutoSniping("自动搜索已停止。") else StartAutoSniping() end
+autoButton:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),390,-358)
+autoButton:SetScript(string.char(79,110,67,108,105,99,107),function()
+  if autoSniping then StopAutoSniping(string.char(232,135,170,229,138,168,230,144,156,231,180,162,229,183,178,229,129,156,230,173,162,227,128,130)) else StartAutoSniping() end
 end)
-intervalButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+intervalButton=CreateFrame(string.char(66,117,116,116,111,110),nil,panel,string.char(85,73,80,97,110,101,108,66,117,116,116,111,110,84,101,109,112,108,97,116,101))
 intervalButton:SetSize(105,27)
-intervalButton:SetPoint("LEFT",saveItem,"RIGHT",12,0)
-intervalButton:SetScript("OnClick",function()
+intervalButton:SetPoint(string.char(76,69,70,84),saveItem,string.char(82,73,71,72,84),12,0)
+intervalButton:SetScript(string.char(79,110,67,108,105,99,107),function()
   if autoInterval==0.3 then autoInterval=0.5
   elseif autoInterval==0.5 then autoInterval=1.0
   else autoInterval=0.3 end
   DB.autoInterval=autoInterval
   SaveDB()
   UpdateAutoControls()
-  Say("自动搜索间隔已设为 "..string.format("%.1f",autoInterval).." 秒。")
+  Say(string.char(232,135,170,229,138,168,230,144,156,231,180,162,233,151,180,233,154,148,229,183,178,232,174,190,228,184,186,32)..string.format(string.char(37,46,49,102),autoInterval)..string.char(32,231,167,146,227,128,130))
 end)
 intervalButton:Show()
 UpdateAutoControls()
 -- 传统自动模式参数：收割比例与服务器报价容忍比例，均按账号保存。
 local function UpdateAutoPurchaseControls()
-  if harvestRatioButton then harvestRatioButton:SetText("收割比例："..autoHarvestNumerator.."/4") end
-  if toleranceButton then toleranceButton:SetText("报价容忍："..autoTolerancePercent.."%") end
+  if harvestRatioButton then harvestRatioButton:SetText(string.char(230,148,182,229,137,178,230,175,148,228,190,139,239,188,154)..autoHarvestNumerator..string.char(47,52)) end
+  if toleranceButton then toleranceButton:SetText(string.char(230,138,165,228,187,183,229,174,185,229,191,141,239,188,154)..autoTolerancePercent..string.char(37)) end
 end
-harvestRatioButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+harvestRatioButton=CreateFrame(string.char(66,117,116,116,111,110),nil,panel,string.char(85,73,80,97,110,101,108,66,117,116,116,111,110,84,101,109,112,108,97,116,101))
 harvestRatioButton:SetSize(150,27)
-harvestRatioButton:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-420)
-harvestRatioButton:SetScript("OnClick",function()
+harvestRatioButton:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),20,-420)
+harvestRatioButton:SetScript(string.char(79,110,67,108,105,99,107),function()
   autoHarvestNumerator=autoHarvestNumerator%4+1
   DB.autoHarvestNumerator=autoHarvestNumerator
   SaveDB()
   UpdateAutoPurchaseControls()
-  Say("传统自动模式收割比例已设为 "..autoHarvestNumerator.."/4。")
+  Say(string.char(228,188,160,231,187,159,232,135,170,229,138,168,230,168,161,229,188,143,230,148,182,229,137,178,230,175,148,228,190,139,229,183,178,232,174,190,228,184,186,32)..autoHarvestNumerator..string.char(47,52,227,128,130))
 end)
-toleranceButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+toleranceButton=CreateFrame(string.char(66,117,116,116,111,110),nil,panel,string.char(85,73,80,97,110,101,108,66,117,116,116,111,110,84,101,109,112,108,97,116,101))
 toleranceButton:SetSize(165,27)
-toleranceButton:SetPoint("TOPLEFT",panel,"TOPLEFT",180,-420)
-toleranceButton:SetScript("OnClick",function()
+toleranceButton:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),180,-420)
+toleranceButton:SetScript(string.char(79,110,67,108,105,99,107),function()
   if autoTolerancePercent==1 then autoTolerancePercent=5
    elseif autoTolerancePercent==5 then autoTolerancePercent=10
    elseif autoTolerancePercent==10 then autoTolerancePercent=15
@@ -1040,33 +1040,33 @@ toleranceButton:SetScript("OnClick",function()
   DB.autoTolerancePercent=autoTolerancePercent
   SaveDB()
   UpdateAutoPurchaseControls()
-  Say("传统自动模式报价容忍比例已设为 "..autoTolerancePercent.."%；当前最高限价的允许上限为 "..Money(TraditionalQuoteLimit(PriceCap(SelectedItem()))).."。")
+  Say(string.char(228,188,160,231,187,159,232,135,170,229,138,168,230,168,161,229,188,143,230,138,165,228,187,183,229,174,185,229,191,141,230,175,148,228,190,139,229,183,178,232,174,190,228,184,186,32)..autoTolerancePercent..string.char(37,239,188,155,229,189,147,229,137,141,230,156,128,233,171,152,233,153,144,228,187,183,231,154,132,229,133,129,232,174,184,228,184,138,233,153,144,228,184,186,32)..Money(TraditionalQuoteLimit(PriceCap(SelectedItem())))..string.char(227,128,130))
 end)
 UpdateAutoPurchaseControls()
  -- 暴力模式：开启后滚轮上下各触发一次购买请求；关闭时滚轮不绑定、不产生操作。
 bruteQuantityButtons={}
 local function UpdateBruteControls()
-  if bruteModeButton then bruteModeButton:SetText(bruteMode and "暴力模式：开启" or "暴力模式：关闭") end
-  if bruteQuantityButton then bruteQuantityButton:SetText("暴力数量："..bruteQuantity) end
+  if bruteModeButton then bruteModeButton:SetText(bruteMode and string.char(230,154,180,229,138,155,230,168,161,229,188,143,239,188,154,229,188,128,229,144,175) or string.char(230,154,180,229,138,155,230,168,161,229,188,143,239,188,154,229,133,179,233,151,173)) end
+  if bruteQuantityButton then bruteQuantityButton:SetText(string.char(230,154,180,229,138,155,230,149,176,233,135,143,239,188,154)..bruteQuantity) end
 end
-bruteModeButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+bruteModeButton=CreateFrame(string.char(66,117,116,116,111,110),nil,panel,string.char(85,73,80,97,110,101,108,66,117,116,116,111,110,84,101,109,112,108,97,116,101))
 bruteModeButton:SetSize(150,27)
-bruteModeButton:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-390)
-bruteModeButton:SetScript("OnClick",function()
+bruteModeButton:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),20,-390)
+bruteModeButton:SetScript(string.char(79,110,67,108,105,99,107),function()
   bruteMode=not bruteMode
   if bruteMode then bruteRequestCount=0 end
   DB.bruteMode=bruteMode
-  if bruteMode and autoSniping then StopAutoSniping("已停止自动搜索，暴力模式已开启。") end
-  if state~="IDLE" then Reset("暴力模式切换，当前购买流程已重置。") end
+  if bruteMode and autoSniping then StopAutoSniping(string.char(229,183,178,229,129,156,230,173,162,232,135,170,229,138,168,230,144,156,231,180,162,239,188,140,230,154,180,229,138,155,230,168,161,229,188,143,229,183,178,229,188,128,229,144,175,227,128,130)) end
+  if state~=string.char(73,68,76,69) then Reset(string.char(230,154,180,229,138,155,230,168,161,229,188,143,229,136,135,230,141,162,239,188,140,229,189,147,229,137,141,232,180,173,228,185,176,230,181,129,231,168,139,229,183,178,233,135,141,231,189,174,227,128,130)) end
   SaveDB()
   UpdateBruteControls()
   Bind(ahIsOpen)
-  Say(bruteMode and "暴力模式已开启：滚轮向上/向下均触发一次购买请求。" or "暴力模式已关闭：滚轮操作无效，右键恢复普通狙击操作。")
+  Say(bruteMode and string.char(230,154,180,229,138,155,230,168,161,229,188,143,229,183,178,229,188,128,229,144,175,239,188,154,230,187,154,232,189,174,229,144,145,228,184,138,47,229,144,145,228,184,139,229,157,135,232,167,166,229,143,145,228,184,128,230,172,161,232,180,173,228,185,176,232,175,183,230,177,130,227,128,130) or string.char(230,154,180,229,138,155,230,168,161,229,188,143,229,183,178,229,133,179,233,151,173,239,188,154,230,187,154,232,189,174,230,147,141,228,189,156,230,151,160,230,149,136,239,188,140,229,143,179,233,148,174,230,129,162,229,164,141,230,153,174,233,128,154,231,139,153,229,135,187,230,147,141,228,189,156,227,128,130))
 end)
-bruteQuantityButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+bruteQuantityButton=CreateFrame(string.char(66,117,116,116,111,110),nil,panel,string.char(85,73,80,97,110,101,108,66,117,116,116,111,110,84,101,109,112,108,97,116,101))
 bruteQuantityButton:SetSize(165,27)
-bruteQuantityButton:SetPoint("LEFT",bruteModeButton,"RIGHT",10,0)
-bruteQuantityButton:SetScript("OnClick",function()
+bruteQuantityButton:SetPoint(string.char(76,69,70,84),bruteModeButton,string.char(82,73,71,72,84),10,0)
+bruteQuantityButton:SetScript(string.char(79,110,67,108,105,99,107),function()
   if bruteQuantity==3 then bruteQuantity=5
   elseif bruteQuantity==5 then bruteQuantity=10
   elseif bruteQuantity==10 then bruteQuantity=20
@@ -1077,73 +1077,73 @@ bruteQuantityButton:SetScript("OnClick",function()
   DB.bruteQuantity=bruteQuantity
   SaveDB()
   UpdateBruteControls()
-  Say("暴力模式单次请求数量已设为 "..bruteQuantity.."。")
+  Say(string.char(230,154,180,229,138,155,230,168,161,229,188,143,229,141,149,230,172,161,232,175,183,230,177,130,230,149,176,233,135,143,229,183,178,232,174,190,228,184,186,32)..bruteQuantity..string.char(227,128,130))
 end)
 UpdateBruteControls()
 bruteModeButton:Hide()
 bruteQuantityButton:Hide()
-minQuantityCheckbox=CreateFrame("CheckButton","AHLS_MinQuantityCheckbox",panel,"UICheckButtonTemplate")
+minQuantityCheckbox=CreateFrame(string.char(67,104,101,99,107,66,117,116,116,111,110),string.char(65,72,76,83,95,77,105,110,81,117,97,110,116,105,116,121,67,104,101,99,107,98,111,120),panel,string.char(85,73,67,104,101,99,107,66,117,116,116,111,110,84,101,109,112,108,97,116,101))
 minQuantityCheckbox:SetSize(24,24)
-minQuantityCheckbox:SetPoint("TOPLEFT",panel,"TOPLEFT",385,-420)
+minQuantityCheckbox:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),385,-420)
 minQuantityCheckbox:SetChecked(DB.autoMinQuantity2)
-local minQuantityLabel=minQuantityCheckbox:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-minQuantityLabel:SetPoint("LEFT",minQuantityCheckbox,"RIGHT",2,0)
-minQuantityLabel:SetText("只购买数量 ≥ 2")
-minQuantityCheckbox:SetScript("OnClick",function(self)
+local minQuantityLabel=minQuantityCheckbox:CreateFontString(nil,string.char(79,86,69,82,76,65,89),string.char(71,97,109,101,70,111,110,116,72,105,103,104,108,105,103,104,116,83,109,97,108,108))
+minQuantityLabel:SetPoint(string.char(76,69,70,84),minQuantityCheckbox,string.char(82,73,71,72,84),2,0)
+minQuantityLabel:SetText(string.char(229,143,170,232,180,173,228,185,176,230,149,176,233,135,143,32,226,137,165,32,50))
+minQuantityCheckbox:SetScript(string.char(79,110,67,108,105,99,107),function(self)
   DB.autoMinQuantity2=self:GetChecked() and true or false
   SaveDB()
-  if state=="READY" and autoSniping then Reset("购买数量条件已修改，重新搜索后生效。") end
-  Say(DB.autoMinQuantity2 and "已开启：自动狙击忽略数量为 1 的挂单。" or "已关闭：自动狙击不再限制挂单数量。")
+  if state==string.char(82,69,65,68,89) and autoSniping then Reset(string.char(232,180,173,228,185,176,230,149,176,233,135,143,230,157,161,228,187,182,229,183,178,228,191,174,230,148,185,239,188,140,233,135,141,230,150,176,230,144,156,231,180,162,229,144,142,231,148,159,230,149,136,227,128,130)) end
+  Say(DB.autoMinQuantity2 and string.char(229,183,178,229,188,128,229,144,175,239,188,154,232,135,170,229,138,168,231,139,153,229,135,187,229,191,189,231,149,165,230,149,176,233,135,143,228,184,186,32,49,32,231,154,132,230,140,130,229,141,149,227,128,130) or string.char(229,183,178,229,133,179,233,151,173,239,188,154,232,135,170,229,138,168,231,139,153,229,135,187,228,184,141,229,134,141,233,153,144,229,136,182,230,140,130,229,141,149,230,149,176,233,135,143,227,128,130))
 end)
 -- 整体音效音量：调节游戏 Sound_SFXVolume，会影响游戏内其他音效；设置按角色保存。
-local soundLabel=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-soundLabel:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-465)
-soundLabel:SetText("音效音量")
+local soundLabel=panel:CreateFontString(nil,string.char(79,86,69,82,76,65,89),string.char(71,97,109,101,70,111,110,116,72,105,103,104,108,105,103,104,116))
+soundLabel:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),20,-465)
+soundLabel:SetText(string.char(233,159,179,230,149,136,233,159,179,233,135,143))
 soundLabel:SetTextColor(1,0.84,0.42)
-local soundSlider=CreateFrame("Slider","AHLS_SoundVolumeSlider",panel,"OptionsSliderTemplate")
-soundSlider:SetPoint("LEFT",soundLabel,"RIGHT",12,0)
+local soundSlider=CreateFrame(string.char(83,108,105,100,101,114),string.char(65,72,76,83,95,83,111,117,110,100,86,111,108,117,109,101,83,108,105,100,101,114),panel,string.char(79,112,116,105,111,110,115,83,108,105,100,101,114,84,101,109,112,108,97,116,101))
+soundSlider:SetPoint(string.char(76,69,70,84),soundLabel,string.char(82,73,71,72,84),12,0)
 soundSlider:SetWidth(170)
 soundSlider:SetHeight(16)
 soundSlider:SetMinMaxValues(0,100)
 soundSlider:SetValueStep(1)
 if soundSlider.SetObeyStepOnDrag then soundSlider:SetObeyStepOnDrag(true) end
 local initialSoundVolume=tonumber(DB.soundVolume)
-if not initialSoundVolume and type(GetCVar)=="function" then initialSoundVolume=(tonumber(GetCVar("Sound_SFXVolume")) or 1)*100 end
+if not initialSoundVolume and type(GetCVar)==string.char(102,117,110,99,116,105,111,110) then initialSoundVolume=(tonumber(GetCVar(string.char(83,111,117,110,100,95,83,70,88,86,111,108,117,109,101))) or 1)*100 end
 initialSoundVolume=math.max(0,math.min(100,initialSoundVolume or 100))
 soundSlider:SetValue(initialSoundVolume)
-local soundValue=soundSlider:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-soundValue:SetPoint("LEFT",soundSlider,"RIGHT",10,0)
+local soundValue=soundSlider:CreateFontString(nil,string.char(79,86,69,82,76,65,89),string.char(71,97,109,101,70,111,110,116,72,105,103,104,108,105,103,104,116,83,109,97,108,108))
+soundValue:SetPoint(string.char(76,69,70,84),soundSlider,string.char(82,73,71,72,84),10,0)
 soundValue:SetWidth(42)
-soundValue:SetJustifyH("LEFT")
-soundValue:SetText(string.format("%d%%",math.floor(initialSoundVolume+0.5)))
-soundSlider:SetScript("OnValueChanged",function(_,value)
+soundValue:SetJustifyH(string.char(76,69,70,84))
+soundValue:SetText(string.format(string.char(37,100,37,37),math.floor(initialSoundVolume+0.5)))
+soundSlider:SetScript(string.char(79,110,86,97,108,117,101,67,104,97,110,103,101,100),function(_,value)
   value=math.max(0,math.min(100,tonumber(value) or 100))
-  if type(SetCVar)=="function" then SetCVar("Sound_SFXVolume",tostring(value/100)) end
+  if type(SetCVar)==string.char(102,117,110,99,116,105,111,110) then SetCVar(string.char(83,111,117,110,100,95,83,70,88,86,111,108,117,109,101),tostring(value/100)) end
   DB.soundVolume=math.floor(value+0.5)
-  soundValue:SetText(string.format("%d%%",DB.soundVolume))
+  soundValue:SetText(string.format(string.char(37,100,37,37),DB.soundVolume))
   SaveDB()
 end)
-local bottomDivider=panel:CreateTexture(nil,"ARTWORK")
+local bottomDivider=panel:CreateTexture(nil,string.char(65,82,84,87,79,82,75))
 bottomDivider:SetColorTexture(0.45,0.35,0.18,0.45)
-bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-495)
-bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-495)
+bottomDivider:SetPoint(string.char(84,79,80,76,69,70,84),panel,string.char(84,79,80,76,69,70,84),15,-495)
+bottomDivider:SetPoint(string.char(84,79,80,82,73,71,72,84),panel,string.char(84,79,80,82,73,71,72,84),-15,-495)
 bottomDivider:SetHeight(1)
 
-local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,12)
-hint:SetText("普通模式：右键搜索/购买；暴力模式：滚轮上下各触发一次购买请求（关闭时滚轮无效）。")
+local hint=panel:CreateFontString(nil,string.char(79,86,69,82,76,65,89),string.char(71,97,109,101,70,111,110,116,72,105,103,104,108,105,103,104,116,83,109,97,108,108))
+hint:SetPoint(string.char(66,79,84,84,79,77,76,69,70,84),panel,string.char(66,79,84,84,79,77,76,69,70,84),18,12)
+hint:SetText(string.char(230,153,174,233,128,154,230,168,161,229,188,143,239,188,154,229,143,179,233,148,174,230,144,156,231,180,162,47,232,180,173,228,185,176,239,188,155,230,154,180,229,138,155,230,168,161,229,188,143,239,188,154,230,187,154,232,189,174,228,184,138,228,184,139,229,144,132,232,167,166,229,143,145,228,184,128,230,172,161,232)..string.char(180,173,228,185,176,232,175,183,230,177,130,239,188,136,229,133,179,233,151,173,230,151,182,230,187,154,232,189,174,230,151,160,230,149,136,239,188,137,227,128,130))
 hint:SetTextColor(0.88,0.86,0.80)
 
 -- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
 -- 拍卖行每次打开时自动读取 SavedVariables。
 LoadDB=function(showMessage)
   local saved=AHLightningSniperAccountDB
-  if type(saved)~="table" then
-    Say("获取失败：全局 SavedVariables AHLightningSniperDB 不是有效数据表（当前类型："..type(saved).."）。")
+  if type(saved)~=string.char(116,97,98,108,101) then
+    Say(string.char(232,142,183,229,143,150,229,164,177,232,180,165,239,188,154,229,133,168,229,177,128,32,83,97,118,101,100,86,97,114,105,97,98,108,101,115,32,65,72,76,105,103,104,116,110,105,110,103,83,110,105,112,101,114,68,66,32,228,184,141,230,152,175,230,156,137,230,149,136,230,149,176,230,141,174,232,161,168,239,188)..string.char(136,229,189,147,229,137,141,231,177,187,229,158,139,239,188,154)..type(saved)..string.char(239,188,137,227,128,130))
     return false
   end
   DB=saved
-  if type(DB.items)~="table" then DB.items={} end
+  if type(DB.items)~=string.char(116,97,98,108,101) then DB.items={} end
   DB.selectedItemID=tonumber(DB.selectedItemID)
   DB.autoMinQuantity2=DB.autoMinQuantity2==true
   local savedHarvest=tonumber(DB.autoHarvestNumerator)
@@ -1169,11 +1169,11 @@ LoadDB=function(showMessage)
     currentSearchItemName=nil
     SetPriceBoxes(0,0,0)
   end
-  if state~="IDLE" then Reset("已重新获取清单，当前狙击流程已重置。") end
+  if state~=string.char(73,68,76,69) then Reset(string.char(229,183,178,233,135,141,230,150,176,232,142,183,229,143,150,230,184,133,229,141,149,239,188,140,229,189,147,229,137,141,231,139,153,229,135,187,230,181,129,231,168,139,229,183,178,233,135,141,231,189,174,227,128,130)) end
   if bruteMode and autoSniping then autoSniping=false; UpdateAutoControls() end
   RefreshList()
   if showMessage then
-    Say("已从 SavedVariables 重新获取清单："..#DB.items.." 项；当前选中："..(selected and tostring(selected.name or selected.itemID) or "无").."。")
+    Say(string.char(229,183,178,228,187,142,32,83,97,118,101,100,86,97,114,105,97,98,108,101,115,32,233,135,141,230,150,176,232,142,183,229,143,150,230,184,133,229,141,149,239,188,154)..#DB.items..string.char(32,233,161,185,239,188,155,229,189,147,229,137,141,233,128,137,228,184,173,239,188,154)..(selected and tostring(selected.name or selected.itemID) or string.char(230,151,160))..string.char(227,128,130))
   end
   return true
 end
@@ -1185,26 +1185,26 @@ local function Anchor()
   panel:ClearAllPoints()
   local a=_G.AuctionHouseFrame or _G.AuctionFrame
   if a and a:IsShown() then
-    panel:SetPoint("TOPLEFT",a,"TOPRIGHT",12,0)
+    panel:SetPoint(string.char(84,79,80,76,69,70,84),a,string.char(84,79,80,82,73,71,72,84),12,0)
   else
-    panel:SetPoint("CENTER",UIParent,"CENTER",0,0)
+    panel:SetPoint(string.char(67,69,78,84,69,82),UIParent,string.char(67,69,78,84,69,82),0,0)
   end
 end
-panel:SetScript("OnDragStop",function(self) self:StopMovingOrSizing(); self.userMoved=true end)
+panel:SetScript(string.char(79,110,68,114,97,103,83,116,111,112),function(self) self:StopMovingOrSizing(); self.userMoved=true end)
 Refresh=function()
   if not HasValidLicense() then ShowActivationUI(); panel:Hide(); Bind(false); return end
   activationFrame:Hide()
   if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
-local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
+local ev={string.char(80,76,65,89,69,82,95,76,79,71,73,78),string.char(80,76,65,89,69,82,95,69,78,84,69,82,73,78,71,95,87,79,82,76,68),string.char(65,85,67,84,73,79,78,95,72,79,85,83,69,95,83,72,79,87),string.char(65,85,67,84,73,79,78,95,72,79,85,83,69,95,67,76,79,83,69,68),string.char(65,85,67,84,73,79,78,95,72,79,85,83,69,95,83,72,79,87,95,69,82,82,79,82),string.char(73,84,69,77,95,83,69,65,82,67,72,95,82,69,83,85,76,84,83,95,85,80,68,65,84,69,68),string.char(67,79,77,77,79,68,73,84,89,95,83,69,65,82,67,72,95,82,69,83,85,76,84,83,95,85,80,68,65,84,69,68),string.char(67,79,77,77,79,68,73,84,89,95,83,69,65,82,67,72,95,82,69,83,85,76,84,83,95,82,69,67,69,73,86,69,68),string.char(67,79,77,77,79,68,73,84,89,95,80,82,73,67,69,95,85,80,68,65,84,69,68),string.char(67,79,77,77,79,68,73,84,89,95,80,82,73,67,69,95,85,78,65,86,65,73,76,65,66,76,69),string.char(67,79,77,77,79,68,73,84,89,95,80,85,82,67,72,65,83,69,68),string.char(67,79,77,77,79,68,73,84,89,95,80,85,82,67,72,65,83,69,95,70,65,73,76,69,68),string.char(67,79,77,77,79,68,73,84,89,95,80,85,82,67,72,65,83,69,95,83,85,67,67,69,69,68,69,68)}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 local licenseCheckPending = true
-ADDON:SetScript("OnEvent",function(_,event,...)
+ADDON:SetScript(string.char(79,110,69,118,101,110,116),function(_,event,...)
   -- 登录/重载后先等待无限服规则集与阵营信息就绪，再进行唯一一次启动授权判断。
   -- 不能在延迟检查前执行旧的即时判断，否则会因 API 暂未就绪而误弹激活窗口。
-  if event=="PLAYER_LOGIN" or event=="PLAYER_ENTERING_WORLD" then
+  if event==string.char(80,76,65,89,69,82,95,76,79,71,73,78) or event==string.char(80,76,65,89,69,82,95,69,78,84,69,82,73,78,71,95,87,79,82,76,68) then
     if licenseCheckPending then
-      if C_Timer and type(C_Timer.After)=="function" then
+      if C_Timer and type(C_Timer.After)==string.char(102,117,110,99,116,105,111,110) then
         C_Timer.After(2,function()
           licenseCheckPending=false
           if HasValidLicense() then
@@ -1225,33 +1225,33 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   -- 启动授权检查尚未完成时，不让拍卖行事件触发旧的即时授权判断。
   if licenseCheckPending then
-    if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
-    if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
+    if event==string.char(65,85,67,84,73,79,78,95,72,79,85,83,69,95,83,72,79,87) then ahIsOpen=true end
+    if event==string.char(65,85,67,84,73,79,78,95,72,79,85,83,69,95,67,76,79,83,69,68) then ahIsOpen=false end
     return
   end
   if not HasValidLicense() then
-    if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
-    if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
+    if event==string.char(65,85,67,84,73,79,78,95,72,79,85,83,69,95,83,72,79,87) then ahIsOpen=true end
+    if event==string.char(65,85,67,84,73,79,78,95,72,79,85,83,69,95,67,76,79,83,69,68) then ahIsOpen=false end
     ShowActivationUI()
     panel:Hide()
     Bind(false)
     return
   end
-  if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
-  elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; autoSniping=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
-  elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
+  if event==string.char(65,85,67,84,73,79,78,95,72,79,85,83,69,95,83,72,79,87) then ahIsOpen=true; LoadDB(false); Refresh(); Say(string.char(231,139,153,229,135,187,230,184,133,229,141,149,229,183,178,229,138,160,232,189,189,239,188,154)..#DB.items..string.char(32,233,161,185,227,128,130))
+  elseif event==string.char(65,85,67,84,73,79,78,95,72,79,85,83,69,95,67,76,79,83,69,68) then ahIsOpen=false; autoSniping=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
+  elseif event==string.char(73,84,69,77,95,83,69,65,82,67,72,95,82,69,83,85,76,84,83,95,85,80,68,65,84,69,68) then
     local itemKey=...
-    local resultItemID=type(itemKey)=="table" and tonumber(itemKey.itemID) or nil
+    local resultItemID=type(itemKey)==string.char(116,97,98,108,101) and tonumber(itemKey.itemID) or nil
     local selected=SelectedItem()
     -- 只处理与当前狙击目标相同的单件搜索事件，其他页面的搜索不能结束本轮狙击。
-    if state=="WAIT_RESULTS" and selected and resultItemID==tonumber(selected.itemID) then
-      Reset("搜索结果属于单件物品，不属于当前版本支持的 Commodity 商品；本次只支持草药、矿石、布料等可堆叠商品。")
+    if state==string.char(87,65,73,84,95,82,69,83,85,76,84,83) and selected and resultItemID==tonumber(selected.itemID) then
+      Reset(string.char(230,144,156,231,180,162,231,187,147,230,158,156,229,177,158,228,186,142,229,141,149,228,187,182,231,137,169,229,147,129,239,188,140,228,184,141,229,177,158,228,186,142,229,189,147,229,137,141,231,137,136,230,156,172,230,148,175,230,140,129,231,154,132,32,67,111,109,109,111,100,105,116,121,32,229,149,134,229,147,129)..string.char(239,188,155,230,156,172,230,172,161,229,143,170,230,148,175,230,140,129,232,141,137,232,141,175,227,128,129,231,159,191,231,159,179,227,128,129,229,184,131,230,150,153,231,173,137,229,143,175,229,160,134,229,143,160,229,149,134,229,147,129,227,128,130))
     end
-  elseif event=="COMMODITY_SEARCH_RESULTS_UPDATED" or event=="COMMODITY_SEARCH_RESULTS_RECEIVED" then
+  elseif event==string.char(67,79,77,77,79,68,73,84,89,95,83,69,65,82,67,72,95,82,69,83,85,76,84,83,95,85,80,68,65,84,69,68) or event==string.char(67,79,77,77,79,68,73,84,89,95,83,69,65,82,67,72,95,82,69,83,85,76,84,83,95,82,69,67,69,73,86,69,68) then
     local id=...
     if id then currentSearchItemID=tonumber(id) end
     -- 只有本插件当前发起的搜索（WAIT_RESULTS）才处理结果，避免接管其他页面的搜索。
-    if id and state=="WAIT_RESULTS" then
+    if id and state==string.char(87,65,73,84,95,82,69,83,85,76,84,83) then
       activeItemID=tonumber(id)
       local selected=SelectedItem()
       if selected and tonumber(selected.itemID)==tonumber(id) then
@@ -1260,12 +1260,12 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         -- 每一轮只处理本轮返回的搜索结果；不因上一轮报价失败而拦截相同最低价。
         local best,why=Cheapest(id,minQuantity)
         if best and not autoSniping then
-          Say(tostring(selected.name or ItemName(id)).."｜当前最低价："..Money(best.unitPrice).."/个｜数量："..tostring(best.quantity))
+          Say(tostring(selected.name or ItemName(id))..string.char(239,189,156,229,189,147,229,137,141,230,156,128,228,189,142,228,187,183,239,188,154)..Money(best.unitPrice)..string.char(47,228,184,170,239,189,156,230,149,176,233,135,143,239,188,154)..tostring(best.quantity))
         elseif not best and not autoSniping then
-          Say(tostring(selected.name or ItemName(id)).."｜当前最低价：暂无有效挂单｜数量：0")
+          Say(tostring(selected.name or ItemName(id))..string.char(239,189,156,229,189,147,229,137,141,230,156,128,228,189,142,228,187,183,239,188,154,230,154,130,230,151,160,230,156,137,230,149,136,230,140,130,229,141,149,239,189,156,230,149,176,233,135,143,239,188,154,48))
         end
         if best and cap>0 and best.unitPrice<cap then
-          state,stateStarted="READY",GetTime()
+          state,stateStarted=string.char(82,69,65,68,89),GetTime()
           local foundAt=GetTime()
           local visibleQuantity=math.max(1,math.floor(tonumber(best.quantity) or 1))
           local requestQuantity=math.max(1,math.floor(visibleQuantity*autoHarvestNumerator/4))
@@ -1286,14 +1286,14 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           }
           local message
           if autoSniping then
-            message="低价："..tostring(selected.name or ItemName(id)).." "..Money(best.unitPrice).."/个；买 "..requestQuantity.."/"..visibleQuantity.." 个。右键购买。"
+            message=string.char(228,189,142,228,187,183,239,188,154)..tostring(selected.name or ItemName(id))..string.char(32)..Money(best.unitPrice)..string.char(47,228,184,170,239,188,155,228,185,176,32)..requestQuantity..string.char(47)..visibleQuantity..string.char(32,228,184,170,227,128,130,229,143,179,233,148,174,232,180,173,228,185,176,227,128,130)
           else
-            message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
+            message=string.char(229,143,145,231,142,176,231,172,166,229,144,136,230,157,161,228,187,182,231,154,132,228,189,142,228,187,183,239,188,129)..tostring(selected.name or ItemName(id))..string.char(239,188,154,230,156,128,228,189,142,32)..Money(best.unitPrice)..string.char(47,228,184,170,239,188,140,230,144,156,231,180,162,229,143,175,232,167,129,230,149,176,233,135,143,32)..tostring(visibleQuantity)..string.char(239,188,140,230,156,172,230,172,161,232,175,183,230,177,130,32)..tostring(requestQuantity)..string.char(32,228,184,170,239,188,136,230,148,182,229,137,178,32)..autoHarvestNumerator..string.char(47,52,239,188,137,239,188,140,230,156,128,233,171,152,233,153,144,228,187,183,32)..Money(cap)..string.char(239,188,140,230,138,165,228,187,183,229,174,185,229,191,141,228,184,138,233,153,144,32)..Money(TraditionalQuoteLimit(cap))..string.char(239,188,136,43)..autoTolerancePercent..string.char(37,41,227,128,130,232,175,183,231,171,139,229,141,179,229,143,179,233,148,174,232,180,173,228,185,176,227,128,130)
           end
           -- 候选和 READY 状态已先写入；提醒优先播放声音，再显示屏幕警告，最后发送聊天文字。
           if PlaySound then
             local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
-            pcall(PlaySound,sound,"SFX")
+            pcall(PlaySound,sound,string.char(83,70,88))
           end
           if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo and ChatTypeInfo.RAID_WARNING then
             pcall(RaidNotice_AddMessage,RaidWarningFrame,message,ChatTypeInfo.RAID_WARNING)
@@ -1302,9 +1302,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         else
           local reason
           if best then
-            reason="最低单价 "..Money(best.unitPrice).." 不低于最高限价 "..Money(cap).."；没有符合条件的低价商品，下一次右键继续搜索。"
+            reason=string.char(230,156,128,228,189,142,229,141,149,228,187,183,32)..Money(best.unitPrice)..string.char(32,228,184,141,228,189,142,228,186,142,230,156,128,233,171,152,233,153,144,228,187,183,32)..Money(cap)..string.char(239,188,155,230,178,161,230,156,137,231,172,166,229,144,136,230,157,161,228,187,182,231,154,132,228,189,142,228,187,183,229,149,134,229,147,129,239,188,140,228,184,139,228,184,128,230,172,161,229,143,179,233,148,174,231,187,167,231,187,173,230,144,156,231,180,162,227,128,130)
           else
-            reason=(why or "没有有效挂单").."；没有符合条件的低价商品，下一次右键继续搜索。"
+            reason=(why or string.char(230,178,161,230,156,137,230,156,137,230,149,136,230,140,130,229,141,149))..string.char(239,188,155,230,178,161,230,156,137,231,172,166,229,144,136,230,157,161,228,187,182,231,154,132,228,189,142,228,187,183,229,149,134,229,147,129,239,188,140,228,184,139,228,184,128,230,172,161,229,143,179,233,148,174,231,187,167,231,187,173,230,144,156,231,180,162,227,128,130)
           end
           if autoSniping then
             Reset()
@@ -1313,14 +1313,14 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           end
         end
       else
-        Reset("返回的搜索结果不是当前选中的狙击目标，本次不购买。")
+        Reset(string.char(232,191,148,229,155,158,231,154,132,230,144,156,231,180,162,231,187,147,230,158,156,228,184,141,230,152,175,229,189,147,229,137,141,233,128,137,228,184,173,231,154,132,231,139,153,229,135,187,231,155,174,230,160,135,239,188,140,230,156,172,230,172,161,228,184,141,232,180,173,228,185,176,227,128,130))
       end
     end
-  elseif event=="COMMODITY_PRICE_UPDATED" then
-    if state~="BUYING" or not candidate then return end
+  elseif event==string.char(67,79,77,77,79,68,73,84,89,95,80,82,73,67,69,95,85,80,68,65,84,69,68) then
+    if state~=string.char(66,85,89,73,78,71) or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
-    if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"报价无效"); return end
+    if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,string.char(230,138,165,228,187,183,230,151,160,230,149,136)); return end
     local quoteDelay=math.max(0,GetTime()-(tonumber(candidate.buyStartedAt) or GetTime()))
     quote={unitPrice=unit,totalPrice=total,responseTime=quoteDelay}
     local old=candidate
@@ -1330,55 +1330,55 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
       local msg
       if old.brute then
-        msg="报价超限"
+        msg=string.char(230,138,165,228,187,183,232,182,133,233,153,144)
       else
         local searchedPrice=tonumber(old.listedUnitPrice) or 0
         local searchDelay=tonumber(old.searchDuration) or 0
         if autoSniping then
-          msg="报价失败：服务器 "..Money(unit).."/个；搜索 "..string.format("%.2f",searchDelay).." 秒，购买 "..string.format("%.2f",quoteDelay).." 秒。已取消，继续搜索。"
+          msg=string.char(230,138,165,228,187,183,229,164,177,232,180,165,239,188,154,230,156,141,229,138,161,229,153,168,32)..Money(unit)..string.char(47,228,184,170,239,188,155,230,144,156,231,180,162,32)..string.format(string.char(37,46,50,102),searchDelay)..string.char(32,231,167,146,239,188,140,232,180,173,228,185,176,32)..string.format(string.char(37,46,50,102),quoteDelay)..string.char(32,231,167,146,227,128,130,229,183,178,229,143,150,230,182,136,239,188,140,231,187,167,231,187,173,230,144,156,231,180,162,227,128,130)
         else
-          msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消并立即重搜。"
+          msg=string.char(230,138,165,228,187,183,232,182,133,233,153,144,239,188,154,230,144,156,231,180,162,230,156,128,228,189,142,32)..Money(searchedPrice)..string.char(47,228,184,170,239,188,140,230,156,141,229,138,161,229,153,168,230,138,165,228,187,183,32)..Money(unit)..string.char(47,228,184,170,239,188,155,230,156,172,230,172,161,229,183,178,229,143,150,230,182,136,229,185,182,231,171,139,229,141,179,233,135,141,230,144,156,227,128,130)
         end
       end
       RefreshAfterPurchaseFailure(old.itemID,msg)
       return
     end
-    state,stateStarted="CONFIRMING",GetTime()
+    state,stateStarted=string.char(67,79,78,70,73,82,77,73,78,71),GetTime()
     local failedItemID=candidate.itemID
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
-    if not ok then RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
-    if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
-  elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
-    if state=="BUYING" and candidate then
-      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废并刷新。"))
+    if not ok then RefreshAfterPurchaseFailure(failedItemID,candidate.brute and string.char(231,161,174,232,174,164,229,164,177,232,180,165) or (autoSniping and string.char(231,161,174,232,174,164,229,164,177,232,180,165,239,188,140,231,187,167,231,187,173,230,144,156,231,180,162,227,128,130) or (string.char(231,161,174,232,174,164,232,180,173,228,185,176,229,164,177,232,180,165,239,188,154)..tostring(e)))); return end
+    if not autoSniping and not candidate.brute then Say(string.char(230,138,165,228,187,183,231,172,166,229,144,136,228,184,138,233,153,144,239,188,154)..Money(unit)..string.char(47,228,184,170,239,188,140,230,173,163,229,156,168,231,161,174,232,174,164,230,136,144,228,186,164,227,128,130)) end
+  elseif event==string.char(67,79,77,77,79,68,73,84,89,95,80,82,73,67,69,95,85,78,65,86,65,73,76,65,66,76,69) then
+    if state==string.char(66,85,89,73,78,71) and candidate then
+      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and string.char(228,187,183,230,160,188,228,184,141,229,143,175,231,148,168) or (autoSniping and nil or string.char(229,149,134,229,147,129,228,187,183,230,160,188,229,183,178,228,184,141,229,143,175,231,148,168,239,188,140,230,151,167,229,128,153,233,128,137,229,183,178,228,189,156,229,186,159,229,185,182,229,136,183,230,150,176,227,128,130)))
     end
-  elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
+  elseif event==string.char(67,79,77,77,79,68,73,84,89,95,80,85,82,67,72,65,83,69,95,83,85,67,67,69,69,68,69,68) then
     -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
-    if candidate and (state=="BUYING" or state=="CONFIRMING") then
+    if candidate and (state==string.char(66,85,89,73,78,71) or state==string.char(67,79,78,70,73,82,77,73,78,71)) then
       local id,qty=candidate.itemID,candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
-      Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
+      Say(string.char(232,180,173,228,185,176,230,136,144,229,138,159,239,188,154)..ItemName(id)..string.char(32,195,151)..qty..string.char(239,188,140,229,141,149,228,187,183,32)..Money(unit)..string.char(239,188,140,230,128,187,228,187,183,32)..Money(total)..string.char(227,128,130),string.char(115,117,99,99,101,115,115))
       Reset()
     end
-  elseif event=="COMMODITY_PURCHASED" then
+  elseif event==string.char(67,79,77,77,79,68,73,84,89,95,80,85,82,67,72,65,83,69,68) then
     local id,qty=...
-    if candidate and id==candidate.itemID and (state=="BUYING" or state=="CONFIRMING") then
+    if candidate and id==candidate.itemID and (state==string.char(66,85,89,73,78,71) or state==string.char(67,79,78,70,73,82,77,73,78,71)) then
       qty=tonumber(qty) or candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
-      Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
+      Say(string.char(232,180,173,228,185,176,230,136,144,229,138,159,239,188,154)..ItemName(id)..string.char(32,195,151)..qty..string.char(239,188,140,229,141,149,228,187,183,32)..Money(unit)..string.char(239,188,140,230,128,187,228,187,183,32)..Money(total)..string.char(227,128,130),string.char(115,117,99,99,101,115,115))
       Reset()
     end
-  elseif event=="COMMODITY_PURCHASE_FAILED" then
+  elseif event==string.char(67,79,77,77,79,68,73,84,89,95,80,85,82,67,72,65,83,69,95,70,65,73,76,69,68) then
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
-    if candidate and (state=="BUYING" or state=="CONFIRMING") then
-      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "购买失败/已被抢先买走" or (autoSniping and nil or "购买失败或商品已被抢先买走，旧候选已作废并刷新。"))
+    if candidate and (state==string.char(66,85,89,73,78,71) or state==string.char(67,79,78,70,73,82,77,73,78,71)) then
+      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and string.char(232,180,173,228,185,176,229,164,177,232,180,165,47,229,183,178,232,162,171,230,138,162,229,133,136,228,185,176,232,181,176) or (autoSniping and nil or string.char(232,180,173,228,185,176,229,164,177,232,180,165,230,136,150,229,149,134,229,147,129,229,183,178,232,162,171,230,138,162,229,133,136,228,185,176,232,181,176,239,188,140,230,151,167,229,128,153,233,128,137,229,183,178,228,189,156,229,186,159,229,185,182,229,136,183,230,150,176,227,128,130)))
     end
   -- AUCTION_HOUSE_SHOW_ERROR 是通用界面事件，不用于重置狙击状态；搜索超时由 OnUpdate 处理。
   end
 end)
-ADDON:SetScript("OnUpdate",function(_,elapsed)
+ADDON:SetScript(string.char(79,110,85,112,100,97,116,101),function(_,elapsed)
   if not HasValidLicense() then Bind(false); return end
   searchPollElapsed=searchPollElapsed+(elapsed or 0)
   if searchPollElapsed>=0.20 then
@@ -1386,61 +1386,61 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     if ahIsOpen then SyncSearchItem() end
   end
   local f=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
-  local typing=f and f.IsObjectType and f:IsObjectType("EditBox")
+  local typing=f and f.IsObjectType and f:IsObjectType(string.char(69,100,105,116,66,111,120))
   Bind(ahIsOpen and not typing)
-  if autoSniping and ahIsOpen and state=="IDLE" and GetTime()>=autoNextScanAt then
+  if autoSniping and ahIsOpen and state==string.char(73,68,76,69) and GetTime()>=autoNextScanAt then
     local selected=SelectedItem()
     if not selected then
-      StopAutoSniping("自动搜索已停止：当前没有选中的目标。")
+      StopAutoSniping(string.char(232,135,170,229,138,168,230,144,156,231,180,162,229,183,178,229,129,156,230,173,162,239,188,154,229,189,147,229,137,141,230,178,161,230,156,137,233,128,137,228,184,173,231,154,132,231,155,174,230,160,135,227,128,130))
     elseif PriceCap(selected)<=0 then
-      StopAutoSniping("自动搜索已停止：当前目标最高单价为 0，请先设置限价。")
+      StopAutoSniping(string.char(232,135,170,229,138,168,230,144,156,231,180,162,229,183,178,229,129,156,230,173,162,239,188,154,229,189,147,229,137,141,231,155,174,230,160,135,230,156,128,233,171,152,229,141,149,228,187,183,228,184,186,32,48,239,188,140,232,175,183,229,133,136,232,174,190,231,189,174,233,153,144,228,187,183,227,128,130))
     else
       SearchAuctionItem(selected.itemID,true)
     end
   end
-  if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>4.0 then
+  if state==string.char(87,65,73,84,95,82,69,83,85,76,84,83) and stateStarted>0 and GetTime()-stateStarted>4.0 then
     -- 搜索请求等待 4 秒仍无结果时作废本轮，兼容服务器响应稍慢的情况。
-    if autoSniping then Reset(nil,nil,true) else Reset("搜索超时，本轮作废，请重新搜索。","error",true) end
-  elseif state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
+    if autoSniping then Reset(nil,nil,true) else Reset(string.char(230,144,156,231,180,162,232,182,133,230,151,182,239,188,140,230,156,172,232,189,174,228,189,156,229,186,159,239,188,140,232,175,183,233,135,141,230,150,176,230,144,156,231,180,162,227,128,130),string.char(101,114,114,111,114),true) end
+  elseif state==string.char(82,69,65,68,89) and stateStarted>0 and GetTime()-stateStarted>1.5 then
     -- 候选过期只清除本地缓存，不额外发起搜索；自动模式按原间隔继续扫描。
     if autoSniping then
       Reset()
     else
-      Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
+      Reset(string.char(228,189,142,228,187,183,231,187,147,230,158,156,229,183,178,232,191,135,230,156,159,239,188,136,232,182,133,232,191,135,32,49,46,53,32,231,167,146,239,188,137,239,188,140,232,175,183,233,135,141,230,150,176,230,144,156,231,180,162,227,128,130),string.char(101,114,114,111,114))
     end
-  elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>3 then
-    if state=="BUYING" and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
+  elseif (state==string.char(66,85,89,73,78,71) or state==string.char(67,79,78,70,73,82,77,73,78,71)) and stateStarted>0 and GetTime()-stateStarted>3 then
+    if state==string.char(66,85,89,73,78,71) and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
     local failedItemID=candidate and candidate.itemID
-    RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。"))
+    RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and string.char(229,147,141,229,186,148,232,182,133,230,151,182) or (autoSniping and string.char(230,156,141,229,138,161,229,153,168,229,147,141,229,186,148,232,182,133,230,151,182,239,188,140,231,187,167,231,187,173,230,144,156,231,180,162,227,128,130) or string.char(231,173,137,229,190,133,230,156,141,229,138,161,229,153,168,229,147,141,229,186,148,232,182,133,230,151,182,239,188,140,230,151,167,229,128,153,233,128,137,229,183,178,228,189,156,229,186,159,229,185,182,229,136,183,230,150,176,227,128,130)))
   end
 end)
-SLASH_AHLS1="/ahsniper"
+SLASH_AHLS1=string.char(47,97,104,115,110,105,112,101,114)
 SlashCmdList.AHLS=function(msg)
-  local cmd=(msg or ""):lower():match("^%s*(.-)%s*$")
-  if cmd=="status" or cmd=="" then
+  local cmd=(msg or ""):lower():match(string.char(94,37,115,42,40,46,45,41,37,115,42,36))
+  if cmd==string.char(115,116,97,116,117,115) or cmd=="" then
     local selected=SelectedItem()
-    Say("清单项目："..#DB.items.."；当前目标："..(selected and selected.name or "无").."；最高单价："..Money(selected and PriceCap(selected) or 0).."；状态："..state); return
+    Say(string.char(230,184,133,229,141,149,233,161,185,231,155,174,239,188,154)..#DB.items..string.char(239,188,155,229,189,147,229,137,141,231,155,174,230,160,135,239,188,154)..(selected and selected.name or string.char(230,151,160))..string.char(239,188,155,230,156,128,233,171,152,229,141,149,228,187,183,239,188,154)..Money(selected and PriceCap(selected) or 0)..string.char(239,188,155,231,138,182,230,128,129,239,188,154)..state); return
   end
-  if cmd=="license" then
+  if cmd==string.char(108,105,99,101,110,115,101) then
     local globalDB=AHLightningSniperAccountDB
-    local globalLicenses=type(globalDB)=="table" and globalDB.licenses or nil
+    local globalLicenses=type(globalDB)==string.char(116,97,98,108,101) and globalDB.licenses or nil
     local licenses=DB.licenses
     local realmType=CurrentRealmType()
     local faction=CurrentFaction()
-    local key=realmType and faction and (string.lower(realmType).."_"..string.lower(faction)) or "无法生成"
-    local license=type(licenses)=="table" and licenses[key] or nil
-    Say("授权诊断｜插件版本："..tostring(GetAddOnMetadata and GetAddOnMetadata("AHLightningSniper","Version") or "未知"))
-    Say("数据库引用一致："..tostring(DB==globalDB).."；全局数据库类型："..type(globalDB).."；运行数据库类型："..type(DB))
-    Say("当前规则集："..tostring(realmType).."；当前阵营："..tostring(faction).."；计算授权槽："..tostring(key))
-    Say("授权表类型："..type(licenses).."；全局授权表类型："..type(globalLicenses).."；目标授权记录："..type(license))
-    if type(license)=="table" then
-      Say("记录字段｜tier="..tostring(license.tier).."；realmType="..tostring(license.realmType).."；faction="..tostring(license.faction).."；activatedAt="..tostring(license.activatedAt))
+    local key=realmType and faction and (string.lower(realmType)..string.char(95)..string.lower(faction)) or string.char(230,151,160,230,179,149,231,148,159,230,136,144)
+    local license=type(licenses)==string.char(116,97,98,108,101) and licenses[key] or nil
+    Say(string.char(230,142,136,230,157,131,232,175,138,230,150,173,239,189,156,230,143,146,228,187,182,231,137,136,230,156,172,239,188,154)..tostring(GetAddOnMetadata and GetAddOnMetadata(string.char(65,72,76,105,103,104,116,110,105,110,103,83,110,105,112,101,114),string.char(86,101,114,115,105,111,110)) or string.char(230,156,170,231,159,165)))
+    Say(string.char(230,149,176,230,141,174,229,186,147,229,188,149,231,148,168,228,184,128,232,135,180,239,188,154)..tostring(DB==globalDB)..string.char(239,188,155,229,133,168,229,177,128,230,149,176,230,141,174,229,186,147,231,177,187,229,158,139,239,188,154)..type(globalDB)..string.char(239,188,155,232,191,144,232,161,140,230,149,176,230,141,174,229,186,147,231,177,187,229,158,139,239,188,154)..type(DB))
+    Say(string.char(229,189,147,229,137,141,232,167,132,229,136,153,233,155,134,239,188,154)..tostring(realmType)..string.char(239,188,155,229,189,147,229,137,141,233,152,181,232,144,165,239,188,154)..tostring(faction)..string.char(239,188,155,232,174,161,231,174,151,230,142,136,230,157,131,230,167,189,239,188,154)..tostring(key))
+    Say(string.char(230,142,136,230,157,131,232,161,168,231,177,187,229,158,139,239,188,154)..type(licenses)..string.char(239,188,155,229,133,168,229,177,128,230,142,136,230,157,131,232,161,168,231,177,187,229,158,139,239,188,154)..type(globalLicenses)..string.char(239,188,155,231,155,174,230,160,135,230,142,136,230,157,131,232,174,176,229,189,149,239,188,154)..type(license))
+    if type(license)==string.char(116,97,98,108,101) then
+      Say(string.char(232,174,176,229,189,149,229,173,151,230,174,181,239,189,156,116,105,101,114,61)..tostring(license.tier)..string.char(239,188,155,114,101,97,108,109,84,121,112,101,61)..tostring(license.realmType)..string.char(239,188,155,102,97,99,116,105,111,110,61)..tostring(license.faction)..string.char(239,188,155,97,99,116,105,118,97,116,101,100,65,116,61)..tostring(license.activatedAt))
     end
-    Say("授权判断结果："..tostring(HasValidLicense()).."；启动检查等待中："..tostring(licenseCheckPending))
+    Say(string.char(230,142,136,230,157,131,229,136,164,230,150,173,231,187,147,230,158,156,239,188,154)..tostring(HasValidLicense())..string.char(239,188,155,229,144,175,229,138,168,230,163,128,230,159,165,231,173,137,229,190,133,228,184,173,239,188,154)..tostring(licenseCheckPending))
     return
   end
-  if cmd=="reset" then Reset("已重置。"); return end
-  Say("命令：/ahsniper status、/ahsniper reset、/ahsniper license")
+  if cmd==string.char(114,101,115,101,116) then Reset(string.char(229,183,178,233,135,141,231,189,174,227,128,130)); return end
+  Say(string.char(229,145,189,228,187,164,239,188,154,47,97,104,115,110,105,112,101,114,32,115,116,97,116,117,115,227,128,129,47,97,104,115,110,105,112,101,114,32,114,101,115,101,116,227,128,129,47,97,104,115,110,105,112,101,114,32,108,105,99,101,110,115,101))
 end
 
 -- 激活窗口由 PLAYER_LOGIN / PLAYER_ENTERING_WORLD 的延迟授权检查统一控制。
