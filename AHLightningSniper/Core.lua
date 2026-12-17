@@ -1080,8 +1080,8 @@ bruteQuantityButton:SetScript("OnClick",function()
   Say("暴力模式单次请求数量已设为 "..bruteQuantity.."。")
 end)
 UpdateBruteControls()
-bruteModeButton:Hide()
-bruteQuantityButton:Hide()
+-- 暴力模式按钮在测试分支中正常显示
+-- 暴力模式数量按钮在测试分支中正常显示
 minQuantityCheckbox=CreateFrame("CheckButton","AHLS_MinQuantityCheckbox",panel,"UICheckButtonTemplate")
 minQuantityCheckbox:SetSize(24,24)
 minQuantityCheckbox:SetPoint("TOPLEFT",panel,"TOPLEFT",385,-420)
