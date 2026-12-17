@@ -3,8 +3,9 @@ local PREFIX = "|cff33ccff[马小慧拍卖狙击]|r "
 -- 新版使用账号级 SavedVariables；首次升级时从旧角色级变量迁移数据。
 AHLightningSniperAccountDB = AHLightningSniperAccountDB or AHLightningSniperDB or {}
 local DB = AHLightningSniperAccountDB
--- new 测试分支首次加载时默认开启暴力模式；之后由用户开关状态持久保存。
-if DB.bruteModeTestBuild ~= true then DB.bruteMode=true; DB.bruteModeTestBuild=true end
+-- 暴力模式默认关闭；用户主动开启后按账号级设置保存。
+if DB.bruteMode == nil then DB.bruteMode=false end
+DB.bruteModeTestBuild=nil
 
 -- 运行期间若其他插件副本/旧加载实例替换了全局 SavedVariables，
 -- 每次授权判断和保存前都重新绑定到当前账号级数据库，避免继续读取旧表。
