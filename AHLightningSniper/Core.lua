@@ -44,7 +44,7 @@ if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity
 if autoInterval~=0.3 and autoInterval~=0.5 and autoInterval~=1.0 then autoInterval=1.0 end
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
 local autoButton, intervalButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButton, bruteQuantityButtons
-local harvestRatioButton, toleranceButton
+local harvestRatioButton, toleranceButton, fishingModeButton
 DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
 
@@ -722,6 +722,7 @@ local function StartFishingPost()
     price=price,
     startedAt=GetTime()
   }
+  local postInfo=pendingFishingPost
   -- 48 小时；固定上架 1 个。若服务器要求确认，在同一次空格硬件事件中直接确认，不弹窗。
   local ok,needsConfirmation=pcall(C_AuctionHouse.PostCommodity,location,3,1,price)
   if not ok then
@@ -741,7 +742,9 @@ local function StartFishingPost()
     Say("服务器要求二次确认，但当前客户端没有确认接口。","error")
     return
   end
-  Say("已提交放饵： "..pendingFishingPost.itemName.." ×1，单价 "..Money(price).."，等待服务器确认。")
+  if pendingFishingPost==postInfo then
+    Say("已提交放饵："..postInfo.itemName.." ×1，单价 "..Money(price).."，等待服务器确认。")
+  end
 end
 
 local fishingKeyButton=CreateFrame("Button","AHLightningSniperFishingButton",UIParent)
@@ -1199,7 +1202,7 @@ local function CreateFishingPriceBox(name,label,x,value)
   box:SetText(tostring(value or 0))
   box:SetTextInsets(6,6,0,0)
   local caption=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-  caption:SetPoint("BOTTOM",box,"TOP",0,2)
+  caption:SetPoint("LEFT",box,"RIGHT",3,0)
   caption:SetText(label)
   local function Commit()
     local n=math.max(0,math.floor(tonumber(box:GetText()) or 0))
