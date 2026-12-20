@@ -459,7 +459,7 @@ local function Cheapest(id,minQuantity)
   local best
   for i=1,n do
     local info=C_AuctionHouse.GetCommoditySearchResultInfo(id,i)
-    if info and not info.containsOwnerItem then
+    if info then
       local unitPrice=tonumber(info.unitPrice)
       local quantity=tonumber(info.quantity)
       if unitPrice and quantity and quantity>0
