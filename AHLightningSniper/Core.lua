@@ -5,6 +5,9 @@ AHLightningSniperAccountDB = AHLightningSniperAccountDB or AHLightningSniperDB o
 local DB = AHLightningSniperAccountDB
 -- 暴力模式默认关闭；用户主动开启后按账号级设置保存。
 if DB.bruteMode == nil then DB.bruteMode=false end
+if DB.fishingMode == nil then DB.fishingMode=false end
+if DB.fishingGold == nil then DB.fishingGold=0 end
+if DB.fishingSilver == nil then DB.fishingSilver=1 end
 DB.bruteModeTestBuild=nil
 
 -- 运行期间若其他插件副本/旧加载实例替换了全局 SavedVariables，
@@ -27,6 +30,10 @@ if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SF
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterval) or 1.0, 0
 local bruteMode=DB.bruteMode==true
+local fishingMode=DB.fishingMode==true
+local fishingGold=math.max(0,math.floor(tonumber(DB.fishingGold) or 0))
+local fishingSilver=math.max(0,math.floor(tonumber(DB.fishingSilver) or 0))
+local pendingFishingPost=nil
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
 local bruteRequestCount=0
 local autoHarvestNumerator=tonumber(DB.autoHarvestNumerator) or 2
@@ -61,6 +68,7 @@ local listRows = {}
 local SetPriceBoxes
 local ResolveItemID
 local stateStarted, ahIsOpen, bindingActive = 0, false, false
+local bindingBruteMode, bindingFishingMode = nil, nil
 local bindingOwner = CreateFrame("Frame", "AHLightningSniperBindingOwner", UIParent)
 bindingOwner:Show()
 
@@ -667,13 +675,86 @@ wheelUpButton:RegisterForClicks("AnyUp"); wheelUpButton:SetScript("OnClick",Brut
 local wheelDownButton=CreateFrame("Button","AHLightningSniperWheelDownButton",UIParent)
 wheelDownButton:SetSize(1,1); wheelDownButton:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-120,120)
 wheelDownButton:RegisterForClicks("AnyUp"); wheelDownButton:SetScript("OnClick",BruteWheelPurchase); wheelDownButton:Show()
-local bindingBruteMode=nil
+
+local function FindBagSlot(itemID)
+  local bags=C_Container
+  local getSlots=bags and bags.GetContainerNumSlots or GetContainerNumSlots
+  local getID=bags and bags.GetContainerItemID or GetContainerItemID
+  if type(getSlots)~="function" or type(getID)~="function" then return nil end
+  for bag=0,(NUM_BAG_SLOTS or 4) do
+    local okSlots,count=pcall(getSlots,bag)
+    if okSlots and tonumber(count) then
+      for slot=1,count do
+        local okID,id=pcall(getID,bag,slot)
+        if okID and tonumber(id)==tonumber(itemID) then
+          return bag,slot
+        end
+      end
+    end
+  end
+  return nil
+end
+
+local function StartFishingPost()
+  if not fishingMode or not ahIsOpen or not HasValidLicense() then return end
+  local selected=SelectedItem()
+  if not selected then Say("钓鱼模式：请先在狙击清单中选中商品。","error"); return end
+  local price=fishingGold*10000+fishingSilver*100
+  if price<=0 then Say("钓鱼模式：请先设置大于 0 的诱饵价格。","error"); return end
+  if not C_AuctionHouse or type(C_AuctionHouse.PostCommodity)~="function" then
+    Say("当前客户端没有可用的商品上架接口。","error"); return
+  end
+  if type(ItemLocation)~="table" or type(ItemLocation.CreateFromBagAndSlot)~="function" then
+    Say("当前客户端缺少背包物品定位接口。","error"); return
+  end
+  local bag,slot=FindBagSlot(selected.itemID)
+  if bag==nil then
+    Say("背包中没有找到 "..tostring(selected.name or ItemName(selected.itemID)).."。","error")
+    return
+  end
+  local okLocation,location=pcall(ItemLocation.CreateFromBagAndSlot,ItemLocation,bag,slot)
+  if not okLocation or not location then
+    Say("无法读取背包物品位置。","error"); return
+  end
+  pendingFishingPost={
+    itemID=tonumber(selected.itemID),
+    itemName=selected.name or ItemName(selected.itemID),
+    price=price,
+    startedAt=GetTime()
+  }
+  -- 48 小时；固定上架 1 个。若服务器要求确认，在同一次空格硬件事件中直接确认，不弹窗。
+  local ok,needsConfirmation=pcall(C_AuctionHouse.PostCommodity,location,3,1,price)
+  if not ok then
+    pendingFishingPost=nil
+    Say("放饵上架请求失败："..tostring(needsConfirmation),"error")
+    return
+  end
+  if needsConfirmation and type(C_AuctionHouse.ConfirmPostCommodity)=="function" then
+    local confirmOK,confirmError=pcall(C_AuctionHouse.ConfirmPostCommodity,location,3,1,price)
+    if not confirmOK then
+      pendingFishingPost=nil
+      Say("放饵确认失败："..tostring(confirmError),"error")
+      return
+    end
+  elseif needsConfirmation then
+    pendingFishingPost=nil
+    Say("服务器要求二次确认，但当前客户端没有确认接口。","error")
+    return
+  end
+  Say("已提交放饵： "..pendingFishingPost.itemName.." ×1，单价 "..Money(price).."，等待服务器确认。")
+end
+
+local fishingKeyButton=CreateFrame("Button","AHLightningSniperFishingButton",UIParent)
+fishingKeyButton:SetSize(1,1); fishingKeyButton:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-130,130)
+fishingKeyButton:RegisterForClicks("AnyUp"); fishingKeyButton:SetScript("OnClick",StartFishingPost); fishingKeyButton:Show()
+
 local function Bind(on)
   if type(SetOverrideBindingClick)~="function" then return end
-  if bindingActive==on and (not on or bindingBruteMode==bruteMode) then return end
+  if bindingActive==on and (not on or (bindingBruteMode==bruteMode and bindingFishingMode==fishingMode)) then return end
   if type(ClearOverrideBindings)=="function" then pcall(ClearOverrideBindings,bindingOwner) end
   bindingActive=false
   bindingBruteMode=nil
+  bindingFishingMode=nil
   if on then
     bindingOwner:Show()
     local ok,err
@@ -687,14 +768,20 @@ local function Bind(on)
       ok,err=pcall(SetOverrideBindingClick,bindingOwner,true,"BUTTON2","AHLightningSniperHotkeyButton","RightButton")
       if not ok then Say("鼠标右键绑定失败："..tostring(err)) end
     end
+    if fishingMode then
+      local fishOK,fishError=pcall(SetOverrideBindingClick,bindingOwner,true,"SPACE","AHLightningSniperFishingButton","LeftButton")
+      if not fishOK then Say("钓鱼模式空格绑定失败："..tostring(fishError)) end
+      ok=ok and fishOK
+    end
     bindingActive=ok and true or false
     bindingBruteMode=bruteMode
+    bindingFishingMode=fishingMode
   end
 end
 
 
 local panel=CreateFrame("Frame","AHLightningSniperPanel",UIParent)
-panel:SetSize(560,570)
+panel:SetSize(560,620)
 panel:SetFrameStrata("DIALOG")
 panel:SetClampedToScreen(true)
 panel:EnableMouse(true)
@@ -1080,6 +1167,54 @@ bruteQuantityButton:SetScript("OnClick",function()
   Say("暴力模式单次请求数量已设为 "..bruteQuantity.."。")
 end)
 UpdateBruteControls()
+
+-- 钓鱼模式：所有商品共用一个诱饵单价，固定上架 1 个。
+local function UpdateFishingControls()
+  if fishingModeButton then fishingModeButton:SetText(fishingMode and "钓鱼模式：开启" or "钓鱼模式：关闭") end
+end
+fishingModeButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+fishingModeButton:SetSize(150,27)
+fishingModeButton:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-450)
+fishingModeButton:SetScript("OnClick",function()
+  fishingMode=not fishingMode
+  DB.fishingMode=fishingMode
+  SaveDB()
+  UpdateFishingControls()
+  Bind(ahIsOpen)
+  Say(fishingMode and "钓鱼模式已开启：拍卖行打开时按空格上架当前选中商品。" or "钓鱼模式已关闭：空格恢复正常跳跃。")
+end)
+local fishingPriceLabel=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+fishingPriceLabel:SetPoint("LEFT",fishingModeButton,"RIGHT",12,0)
+fishingPriceLabel:SetText("统一诱饵价")
+fishingPriceLabel:SetTextColor(1,0.84,0.42)
+
+local function CreateFishingPriceBox(name,label,x,value)
+  local box=CreateFrame("EditBox",name,panel,"InputBoxTemplate")
+  box:SetSize(58,26)
+  box:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-450)
+  box:SetAutoFocus(false)
+  box:SetNumeric(true)
+  box:SetMaxLetters(7)
+  box:SetFontObject(GameFontHighlight)
+  box:SetText(tostring(value or 0))
+  box:SetTextInsets(6,6,0,0)
+  local caption=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
+  caption:SetPoint("BOTTOM",box,"TOP",0,2)
+  caption:SetText(label)
+  local function Commit()
+    local n=math.max(0,math.floor(tonumber(box:GetText()) or 0))
+    box:SetText(tostring(n))
+    if label=="金币" then fishingGold=n; DB.fishingGold=n else fishingSilver=n; DB.fishingSilver=n end
+    SaveDB()
+  end
+  box:SetScript("OnEnterPressed",function(self) Commit(); self:ClearFocus() end)
+  box:SetScript("OnEditFocusLost",Commit)
+  return box
+end
+local fishingGoldBox=CreateFishingPriceBox("AHLS_FishingGoldBox","金币",350,fishingGold)
+local fishingSilverBox=CreateFishingPriceBox("AHLS_FishingSilverBox","银币",430,fishingSilver)
+UpdateFishingControls()
+
 -- 暴力模式按钮在测试分支中正常显示
 -- 暴力模式数量按钮在测试分支中正常显示
 minQuantityCheckbox=CreateFrame("CheckButton","AHLS_MinQuantityCheckbox",panel,"UICheckButtonTemplate")
@@ -1097,7 +1232,7 @@ minQuantityCheckbox:SetScript("OnClick",function(self)
 end)
 -- 整体音效音量：调节游戏 Sound_SFXVolume，会影响游戏内其他音效；设置按角色保存。
 local soundLabel=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-soundLabel:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-465)
+soundLabel:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-500)
 soundLabel:SetText("音效音量")
 soundLabel:SetTextColor(1,0.84,0.42)
 local soundSlider=CreateFrame("Slider","AHLS_SoundVolumeSlider",panel,"OptionsSliderTemplate")
@@ -1125,13 +1260,13 @@ soundSlider:SetScript("OnValueChanged",function(_,value)
 end)
 local bottomDivider=panel:CreateTexture(nil,"ARTWORK")
 bottomDivider:SetColorTexture(0.45,0.35,0.18,0.45)
-bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-495)
-bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-495)
+bottomDivider:SetPoint("TOPLEFT",panel,"TOPLEFT",15,-535)
+bottomDivider:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-15,-535)
 bottomDivider:SetHeight(1)
 
 local hint=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 hint:SetPoint("BOTTOMLEFT",panel,"BOTTOMLEFT",18,12)
-hint:SetText("普通模式：右键搜索/购买；暴力模式：滚轮上下各触发一次购买请求（关闭时滚轮无效）。")
+hint:SetText("普通模式：右键搜索/购买；暴力模式：滚轮购买；钓鱼模式：拍卖行打开时按空格上架 1 个。")
 hint:SetTextColor(0.88,0.86,0.80)
 
 -- 从游戏已加载的 SavedVariables 重新绑定运行时数据库，并同步界面。
@@ -1152,6 +1287,12 @@ LoadDB=function(showMessage)
   if savedTolerance==1 or savedTolerance==5 or savedTolerance==10 or savedTolerance==15 or savedTolerance==20 then autoTolerancePercent=savedTolerance else autoTolerancePercent=10 end
   UpdateAutoPurchaseControls()
   bruteMode=DB.bruteMode==true
+  fishingMode=DB.fishingMode==true
+  fishingGold=math.max(0,math.floor(tonumber(DB.fishingGold) or 0))
+  fishingSilver=math.max(0,math.floor(tonumber(DB.fishingSilver) or 0))
+  if fishingGoldBox then fishingGoldBox:SetText(tostring(fishingGold)) end
+  if fishingSilverBox then fishingSilverBox:SetText(tostring(fishingSilver)) end
+  UpdateFishingControls()
   local savedQty=tonumber(DB.bruteQuantity)
   if savedQty==3 or savedQty==5 or savedQty==10 or savedQty==20 or savedQty==50 or savedQty==100 or savedQty==200 then bruteQuantity=savedQty else bruteQuantity=3 end
   UpdateBruteControls()
@@ -1196,7 +1337,7 @@ Refresh=function()
   activationFrame:Hide()
   if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
-local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
+local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 local licenseCheckPending = true
 ADDON:SetScript("OnEvent",function(_,event,...)
@@ -1239,6 +1380,17 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; autoSniping=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
+  elseif event=="AUCTION_HOUSE_AUCTION_CREATED" then
+    if pendingFishingPost then
+      local posted=pendingFishingPost
+      pendingFishingPost=nil
+      Say("放饵成功："..posted.itemName.." ×1，单价 "..Money(posted.price).."。","success")
+    end
+  elseif event=="AUCTION_MULTISELL_FAILURE" then
+    if pendingFishingPost then
+      pendingFishingPost=nil
+      Say("放饵失败：服务器未能完成上架。","error")
+    end
   elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
     local itemKey=...
     local resultItemID=type(itemKey)=="table" and tonumber(itemKey.itemID) or nil
@@ -1397,6 +1549,11 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     else
       SearchAuctionItem(selected.itemID,true)
     end
+  end
+  if pendingFishingPost and GetTime()-(pendingFishingPost.startedAt or 0)>8 then
+    local pending=pendingFishingPost
+    pendingFishingPost=nil
+    Say("放饵请求已发出，但暂未收到服务器成功事件；请查看我的拍卖确认是否上架。","error")
   end
   if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>4.0 then
     -- 搜索请求等待 4 秒仍无结果时作废本轮，兼容服务器响应稍慢的情况。
