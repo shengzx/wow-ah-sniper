@@ -8,6 +8,7 @@ if DB.bruteMode == nil then DB.bruteMode=false end
 if DB.fishingMode == nil then DB.fishingMode=false end
 if DB.fishingGold == nil then DB.fishingGold=0 end
 if DB.fishingSilver == nil then DB.fishingSilver=1 end
+if DB.fishingCopper == nil then DB.fishingCopper=0 end
 DB.bruteModeTestBuild=nil
 
 -- 运行期间若其他插件副本/旧加载实例替换了全局 SavedVariables，
@@ -33,6 +34,7 @@ local bruteMode=DB.bruteMode==true
 local fishingMode=DB.fishingMode==true
 local fishingGold=math.max(0,math.floor(tonumber(DB.fishingGold) or 0))
 local fishingSilver=math.max(0,math.floor(tonumber(DB.fishingSilver) or 0))
+local fishingCopper=math.max(0,math.floor(tonumber(DB.fishingCopper) or 0))
 local pendingFishingPost=nil
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
 local bruteRequestCount=0
@@ -699,7 +701,7 @@ local function StartFishingPost()
   if not fishingMode or not ahIsOpen or not HasValidLicense() then return end
   local selected=SelectedItem()
   if not selected then Say("钓鱼模式：请先在狙击清单中选中商品。","error"); return end
-  local price=fishingGold*10000+fishingSilver*100
+  local price=fishingGold*10000+fishingSilver*100+fishingCopper
   if price<=0 then Say("钓鱼模式：请先设置大于 0 的诱饵价格。","error"); return end
   if not C_AuctionHouse or type(C_AuctionHouse.PostCommodity)~="function" then
     Say("当前客户端没有可用的商品上架接口。","error"); return
@@ -1207,7 +1209,9 @@ local function CreateFishingPriceBox(name,label,x,value)
   local function Commit()
     local n=math.max(0,math.floor(tonumber(box:GetText()) or 0))
     box:SetText(tostring(n))
-    if label=="金币" then fishingGold=n; DB.fishingGold=n else fishingSilver=n; DB.fishingSilver=n end
+    if label=="金币" then fishingGold=n; DB.fishingGold=n
+    elseif label=="银币" then fishingSilver=n; DB.fishingSilver=n
+    else fishingCopper=n; DB.fishingCopper=n end
     SaveDB()
   end
   box:SetScript("OnEnterPressed",function(self) Commit(); self:ClearFocus() end)
@@ -1216,6 +1220,7 @@ local function CreateFishingPriceBox(name,label,x,value)
 end
 local fishingGoldBox=CreateFishingPriceBox("AHLS_FishingGoldBox","金币",350,fishingGold)
 local fishingSilverBox=CreateFishingPriceBox("AHLS_FishingSilverBox","银币",430,fishingSilver)
+local fishingCopperBox=CreateFishingPriceBox("AHLS_FishingCopperBox","铜币",510,fishingCopper)
 UpdateFishingControls()
 
 -- 暴力模式按钮在测试分支中正常显示
@@ -1293,8 +1298,10 @@ LoadDB=function(showMessage)
   fishingMode=DB.fishingMode==true
   fishingGold=math.max(0,math.floor(tonumber(DB.fishingGold) or 0))
   fishingSilver=math.max(0,math.floor(tonumber(DB.fishingSilver) or 0))
+  fishingCopper=math.max(0,math.floor(tonumber(DB.fishingCopper) or 0))
   if fishingGoldBox then fishingGoldBox:SetText(tostring(fishingGold)) end
   if fishingSilverBox then fishingSilverBox:SetText(tostring(fishingSilver)) end
+  if fishingCopperBox then fishingCopperBox:SetText(tostring(fishingCopper)) end
   UpdateFishingControls()
   local savedQty=tonumber(DB.bruteQuantity)
   if savedQty==3 or savedQty==5 or savedQty==10 or savedQty==20 or savedQty==50 or savedQty==100 or savedQty==200 then bruteQuantity=savedQty else bruteQuantity=3 end
