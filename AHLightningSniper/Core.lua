@@ -1192,7 +1192,7 @@ local fishingPriceLabel=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight"
 fishingPriceLabel:SetText("统一诱饵价")
 fishingPriceLabel:SetTextColor(1,0.84,0.42)
 
-local function CreateFishingPriceBox(name,label,x,value)
+local function CreateFishingPriceBox(name,label,x,value,currency)
   local box=CreateFrame("EditBox",name,panel,"InputBoxTemplate")
   box:SetSize(40,23)
   box:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-450)
@@ -1208,8 +1208,8 @@ local function CreateFishingPriceBox(name,label,x,value)
   local function Commit()
     local n=math.max(0,math.floor(tonumber(box:GetText()) or 0))
     box:SetText(tostring(n))
-    if label=="金币" then fishingGold=n; DB.fishingGold=n
-    elseif label=="银币" then fishingSilver=n; DB.fishingSilver=n
+    if currency=="gold" then fishingGold=n; DB.fishingGold=n
+    elseif currency=="silver" then fishingSilver=n; DB.fishingSilver=n
     else fishingCopper=n; DB.fishingCopper=n end
     SaveDB()
   end
@@ -1217,9 +1217,9 @@ local function CreateFishingPriceBox(name,label,x,value)
   box:SetScript("OnEditFocusLost",Commit)
   return box,caption
 end
-local fishingGoldBox=CreateFishingPriceBox("AHLS_FishingGoldBox","金币",170,fishingGold)
-local fishingSilverBox=CreateFishingPriceBox("AHLS_FishingSilverBox","银币",232,fishingSilver)
-local fishingCopperBox,fishingCopperCaption=CreateFishingPriceBox("AHLS_FishingCopperBox","铜币",294,fishingCopper)
+local fishingGoldBox=CreateFishingPriceBox("AHLS_FishingGoldBox","金",180,fishingGold,"gold")
+local fishingSilverBox=CreateFishingPriceBox("AHLS_FishingSilverBox","银",250,fishingSilver,"silver")
+local fishingCopperBox,fishingCopperCaption=CreateFishingPriceBox("AHLS_FishingCopperBox","铜",320,fishingCopper,"copper")
 fishingPriceLabel:SetPoint("LEFT",fishingCopperCaption,"RIGHT",8,0)
 UpdateFishingControls()
 
