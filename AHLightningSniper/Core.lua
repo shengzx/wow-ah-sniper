@@ -1189,7 +1189,6 @@ fishingModeButton:SetScript("OnClick",function()
   Say(fishingMode and "钓鱼模式已开启：拍卖行打开时按空格上架当前选中商品。" or "钓鱼模式已关闭：空格恢复正常跳跃。")
 end)
 local fishingPriceLabel=panel:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-fishingPriceLabel:SetPoint("LEFT",fishingModeButton,"RIGHT",12,0)
 fishingPriceLabel:SetText("统一诱饵价")
 fishingPriceLabel:SetTextColor(1,0.84,0.42)
 
@@ -1216,11 +1215,12 @@ local function CreateFishingPriceBox(name,label,x,value)
   end
   box:SetScript("OnEnterPressed",function(self) Commit(); self:ClearFocus() end)
   box:SetScript("OnEditFocusLost",Commit)
-  return box
+  return box,caption
 end
-local fishingGoldBox=CreateFishingPriceBox("AHLS_FishingGoldBox","金币",355,fishingGold)
-local fishingSilverBox=CreateFishingPriceBox("AHLS_FishingSilverBox","银币",423,fishingSilver)
-local fishingCopperBox=CreateFishingPriceBox("AHLS_FishingCopperBox","铜币",491,fishingCopper)
+local fishingGoldBox=CreateFishingPriceBox("AHLS_FishingGoldBox","金币",170,fishingGold)
+local fishingSilverBox=CreateFishingPriceBox("AHLS_FishingSilverBox","银币",232,fishingSilver)
+local fishingCopperBox,fishingCopperCaption=CreateFishingPriceBox("AHLS_FishingCopperBox","铜币",294,fishingCopper)
+fishingPriceLabel:SetPoint("LEFT",fishingCopperCaption,"RIGHT",8,0)
 UpdateFishingControls()
 
 -- 暴力模式按钮在测试分支中正常显示
