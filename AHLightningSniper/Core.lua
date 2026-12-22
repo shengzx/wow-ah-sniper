@@ -582,7 +582,7 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
     else
       Say("购买失败清理失败：客户端没有 CancelCommoditiesPurchase 接口。","error")
     end
-    Say("购买失败："..tostring(message or "商品可能已被抢先买走").."；已请求清理，等待0.5秒。","error")
+    Say("购买失败，其他人手速更快被抢走了！已请求清理，等待0.5秒。","error")
     return
   end
 
