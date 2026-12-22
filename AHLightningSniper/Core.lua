@@ -1433,8 +1433,8 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       fishingSearchPaused=false
       state="IDLE"
       Say("放饵成功："..posted.itemName.." ×1，单价 "..Money(posted.price).."。","success")
-      -- 收到服务器上架成功事件后，先解除暂停，再立即搜索刚才放饵的商品。
-      SearchAuctionItem(posted.itemID,true)
+      -- 暴力模式下投饵成功不触发普通搜索，避免干扰滚轮直接购买流程。
+      if not bruteMode then SearchAuctionItem(posted.itemID,true) end
     end
   elseif event=="AUCTION_MULTISELL_FAILURE" then
     if pendingFishingPost then
