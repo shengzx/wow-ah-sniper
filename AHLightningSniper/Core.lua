@@ -297,6 +297,21 @@ end
 activationButton:SetScript("OnClick",ActivateLicense)
 activationInput:SetScript("OnEnterPressed",function(self) self:ClearFocus(); ActivateLicense() end)
 
+
+-- 暴力模式购买事件诊断：记录事件到达时的本地状态，不改变购买流程。
+local function BruteTrace(eventName)
+  local c = candidate
+  local q = quote
+  local elapsed = type(GetTime)=="function" and GetTime() or 0
+  Say(string.format(
+    "诊断[%s] t=%.3f｜state=%s｜candidate=%s｜brute=%s｜quote=%s｜暂停=%s｜item=%s",
+    tostring(eventName), elapsed, tostring(state),
+    tostring(c~=nil), tostring(c and c.brute==true or false),
+    tostring(q~=nil), tostring(purchaseSearchPaused),
+    tostring(c and c.itemID or "-")
+  ), "info")
+end
+
 local function PriceCap(item)
   if not item then return 0 end
   return math.max(0, math.floor((tonumber(item.gold) or 0)*10000 + (tonumber(item.silver) or 0)*100 + (tonumber(item.copper) or 0)))
@@ -652,6 +667,7 @@ local function StartBrutePurchase(selected)
   purchaseSearchPaused=true
   state,stateStarted="BUYING",GetTime()
   bruteRequestCount=bruteRequestCount+1
+  BruteTrace("PURCHASE_REQUEST")
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
     RefreshAfterPurchaseFailure(candidate.itemID,"请求失败")
@@ -1515,6 +1531,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
+    BruteTrace("PRICE_UPDATED")
     if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
@@ -1547,6 +1564,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not ok then RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
+    BruteTrace("PRICE_UNAVAILABLE")
     if state=="BUYING" and candidate then
       -- 暴力模式收到价格不可用时，主动请求客户端取消未完成的商品购买，清理可能残留的购买状态。
       if candidate.brute and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then
@@ -1575,6 +1593,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       Reset()
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
+    BruteTrace("PURCHASE_FAILED")
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
       -- 暴力模式购买失败后，主动请求客户端取消未完成的商品购买，避免旧请求状态影响下一次报价。
@@ -1625,6 +1644,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
     end
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>5 then
+    BruteTrace("PURCHASE_TIMEOUT")
     if state=="BUYING" and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
     local failedItemID=candidate and candidate.itemID
     RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。"))
