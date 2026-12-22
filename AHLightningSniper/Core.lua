@@ -1548,6 +1548,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if state=="BUYING" and candidate then
+      -- 暴力模式收到价格不可用时，主动请求客户端取消未完成的商品购买，清理可能残留的购买状态。
+      if candidate.brute and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then
+        pcall(C_AuctionHouse.CancelCommoditiesPurchase)
+      end
       RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废并刷新。"))
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
@@ -1573,6 +1577,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   elseif event=="COMMODITY_PURCHASE_FAILED" then
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
+      -- 暴力模式购买失败后，主动请求客户端取消未完成的商品购买，避免旧请求状态影响下一次报价。
+      if candidate.brute and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then
+        pcall(C_AuctionHouse.CancelCommoditiesPurchase)
+      end
       RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "购买失败/已被抢先买走" or (autoSniping and nil or "购买失败或商品已被抢先买走，旧候选已作废并刷新。"))
     end
   -- AUCTION_HOUSE_SHOW_ERROR 是通用界面事件，不用于重置狙击状态；搜索超时由 OnUpdate 处理。
