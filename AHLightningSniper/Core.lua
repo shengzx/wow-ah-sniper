@@ -38,12 +38,12 @@ local fishingCopper=math.max(0,math.floor(tonumber(DB.fishingCopper) or 0))
 local pendingFishingPost=nil
 local fishingSearchPaused=false
 local purchaseSearchPaused=false
--- 暴力模式失败后进入清理等待；等待期内禁止下一笔购买。
-local bruteCleanupUntil=0
-local bruteCleanupSequence=0
-local BRUTE_CLEANUP_DELAY=0.5
+-- 购买失败后的统一清理等待；等待期内禁止搜索和购买。
+local cleanupUntil=0
+local cleanupItemID=nil
+local cleanupWasBrute=false
+local CLEANUP_DELAY=0.5
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
-local bruteRequestCount=0
 local autoHarvestNumerator=tonumber(DB.autoHarvestNumerator) or 2
 local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 10
 if autoHarvestNumerator<1 or autoHarvestNumerator>4 or autoHarvestNumerator%1~=0 then autoHarvestNumerator=2 end
@@ -301,20 +301,6 @@ end
 activationButton:SetScript("OnClick",ActivateLicense)
 activationInput:SetScript("OnEnterPressed",function(self) self:ClearFocus(); ActivateLicense() end)
 
-
--- 暴力模式购买事件诊断：记录事件到达时的本地状态，不改变购买流程。
-local function BruteTrace(eventName)
-  local c = candidate
-  local q = quote
-  local elapsed = type(GetTime)=="function" and GetTime() or 0
-  Say(string.format(
-    "诊断[%s] t=%.3f｜state=%s｜candidate=%s｜brute=%s｜quote=%s｜暂停=%s｜item=%s",
-    tostring(eventName), elapsed, tostring(state),
-    tostring(c~=nil), tostring(c and c.brute==true or false),
-    tostring(q~=nil), tostring(purchaseSearchPaused),
-    tostring(c and c.itemID or "-")
-  ), "info")
-end
 
 local function PriceCap(item)
   if not item then return 0 end
@@ -584,44 +570,40 @@ local function SearchAuctionItem(itemID,forSniping)
   end
   return true
 end
--- 购买失败后先作废本地订单并请求客户端取消；暴力模式必须经过清理等待期，
--- 等待期结束后才开放下一次滚轮购买。客户端没有公开的清理完成确认事件，
--- 因此日志会明确区分“取消调用无 Lua 错误”和“等待期结束”，不伪称已获客户端确认。
-local function RefreshAfterPurchaseFailure(itemID,message)
+-- 只有客户端明确返回购买失败时才执行清理；报价超限等其他流程不清理。
+local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
   itemID=tonumber(itemID)
-  local wasBrute=candidate and candidate.brute
-  if wasBrute then
-    local currentPrice=quote and tonumber(quote.unitPrice)
-    local priceText=currentPrice and (Money(currentPrice).."/个") or "暂无报价"
-    local reason=message or "购买失败"
-    local failedID=candidate and candidate.itemID or itemID
-    local cancelFn=C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase
-    bruteCleanupSequence=bruteCleanupSequence+1
-    local cleanupID=bruteCleanupSequence
-    local now=GetTime()
+  local wasBrute=candidate and candidate.brute==true
+  if shouldCleanup then
+    cleanupItemID=itemID or (candidate and candidate.itemID)
+    cleanupWasBrute=wasBrute
     state="CLEANING"
-    stateStarted=now
+    stateStarted=GetTime()
     purchaseSearchPaused=true
-    bruteCleanupUntil=now+BRUTE_CLEANUP_DELAY
+    cleanupUntil=stateStarted+CLEANUP_DELAY
     candidate=nil
     quote=nil
     activeItemID=nil
-    Say(string.format("清理开始 #%d｜物品=%s｜原因=%s｜等待=%.1f秒",cleanupID,tostring(failedID),tostring(reason),BRUTE_CLEANUP_DELAY),"info")
+
+    local cancelFn=C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase
     if type(cancelFn)=="function" then
-      local ok,result=pcall(cancelFn)
-      Say("清理调用 #"..cleanupID.."｜CancelCommoditiesPurchase存在=true｜pcall="..tostring(ok).."｜返回值="..tostring(result)..(ok and "（仅代表调用未抛错）" or "｜错误="..tostring(result)),ok and "info" or "error")
+      local ok,err=pcall(cancelFn)
+      if not ok then Say("购买失败清理调用异常："..tostring(err),"error") end
     else
-      Say("清理调用 #"..cleanupID.."｜CancelCommoditiesPurchase不存在，无法请求客户端取消。","error")
+      Say("购买失败清理失败：客户端没有 CancelCommoditiesPurchase 接口。","error")
     end
-    Say("清理等待中 #"..cleanupID.."｜当前禁止下一轮购买。","info")
-    Say("暴力失败 #" .. tostring(bruteRequestCount) .. "｜当前价：" .. priceText .. "｜" .. reason,"error")
-  else
-    purchaseSearchPaused=false
-    Reset(message,"error",true)
+    Say("购买失败："..tostring(message or "商品可能已被抢先买走").."；已请求清理，等待0.5秒。","error")
+    return
   end
-  -- 暴力模式不自动搜索：清理等待结束后仍等待下一次滚轮触发。
-  if not wasBrute and ahIsOpen and itemID then
-    SearchAuctionItem(itemID,true)
+
+  purchaseSearchPaused=false
+  if wasBrute then
+    state,activeItemID,candidate,quote="BRUTE_READY",nil,nil,nil
+    stateStarted=0
+    if message then Say(message,"error") end
+  else
+    Reset(message,"error",true)
+    if ahIsOpen and itemID then SearchAuctionItem(itemID,true) end
   end
 end
 local function StartSearch(selected)
@@ -689,8 +671,7 @@ local function StartBrutePurchase(selected)
   quote=nil
   purchaseSearchPaused=true
   state,stateStarted="BUYING",GetTime()
-  bruteRequestCount=bruteRequestCount+1
-  BruteTrace("PURCHASE_REQUEST")
+    
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
     RefreshAfterPurchaseFailure(candidate.itemID,"请求失败")
@@ -1212,7 +1193,6 @@ bruteModeButton:SetSize(150,27)
 bruteModeButton:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-390)
 bruteModeButton:SetScript("OnClick",function()
   bruteMode=not bruteMode
-  if bruteMode then bruteRequestCount=0 end
   DB.bruteMode=bruteMode
   if bruteMode and autoSniping then StopAutoSniping("已停止自动搜索，暴力模式已开启。") end
   if state~="IDLE" then Reset("暴力模式切换，当前购买流程已重置。") end
@@ -1552,7 +1532,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
-    BruteTrace("PRICE_UPDATED")
+    
     if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
@@ -1584,7 +1564,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not ok then RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
-    BruteTrace("PRICE_UNAVAILABLE")
+    
     if state=="BUYING" and candidate then
       RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废并刷新。"))
     end
@@ -1609,10 +1589,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       Reset()
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
-    BruteTrace("PURCHASE_FAILED")
+    
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
-      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "购买失败/已被抢先买走" or (autoSniping and nil or "购买失败或商品已被抢先买走，旧候选已作废并刷新。"))
+      RefreshAfterPurchaseFailure(candidate.itemID,"商品可能已被抢先买走",true)
     end
   -- AUCTION_HOUSE_SHOW_ERROR 是通用界面事件，不用于重置狙击状态；搜索超时由 OnUpdate 处理。
   end
@@ -1627,14 +1607,20 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   local f=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
   local typing=f and f.IsObjectType and f:IsObjectType("EditBox")
   Bind(ahIsOpen and not typing)
-  if state=="CLEANING" and bruteCleanupUntil>0 and GetTime()>=bruteCleanupUntil then
-    local elapsed=math.max(0,GetTime()-stateStarted)
-    bruteCleanupUntil=0
+  if state=="CLEANING" and cleanupUntil>0 and GetTime()>=cleanupUntil then
+    cleanupUntil=0
     purchaseSearchPaused=false
-    state="BRUTE_READY"
     stateStarted=0
-    Say(string.format("清理等待结束 #%d｜耗时=%.3f秒｜插件已开放下一轮（客户端未提供清理确认信号）。",bruteCleanupSequence,elapsed),"info")
-    Say("监听：清理等待结束，等待下一次滚轮事件。","info")
+    if cleanupWasBrute then
+      state="BRUTE_READY"
+    else
+      state="IDLE"
+      local itemID=cleanupItemID
+      cleanupItemID=nil
+      cleanupWasBrute=false
+      if ahIsOpen and itemID then SearchAuctionItem(itemID,true) end
+    end
+    cleanupWasBrute=false
   end
   if autoSniping and ahIsOpen and not fishingSearchPaused and not purchaseSearchPaused and state=="IDLE" and GetTime()>=autoNextScanAt then
     local selected=SelectedItem()
@@ -1665,7 +1651,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
     end
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>5 then
-    BruteTrace("PURCHASE_TIMEOUT")
+    
     local failedItemID=candidate and candidate.itemID
     RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。"))
   end
