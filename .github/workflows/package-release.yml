@@ -1,0 +1,75 @@
+name: Package AH Sniper 1.61
+
+on:
+  push:
+    branches:
+      - release
+    paths:
+      - "AHLightningSniper/**"
+      - ".github/workflows/package-release.yml"
+      - "tools/lua_minify.py"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: package-ah-sniper-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release branch
+        uses: actions/checkout@v4
+      - name: Build and lightly obfuscate release ZIP
+        run: |
+          set -euxo pipefail
+          git fetch origin release
+          git reset --hard origin/release
+          mkdir -p dist
+          cp -R AHLightningSniper dist/AHLightningSniper
+          python3 tools/lua_minify.py dist/AHLightningSniper/Core.lua dist/AHLightningSniper/Core.lua.min
+          test -s dist/AHLightningSniper/Core.lua.min
+          mv dist/AHLightningSniper/Core.lua.min dist/AHLightningSniper/Core.lua
+          ZIP_NAME="马小慧拍卖行狙击枪正式销售版1.61版本.zip"
+          (cd dist && zip -r "$ZIP_NAME" AHLightningSniper)
+          cp "dist/$ZIP_NAME" "$ZIP_NAME"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$ZIP_NAME"
+          if ! git diff --cached --quiet; then
+            git commit -m "Package release 1.61"
+            git push
+          fi
+      - name: Publish latest ZIP to Cloudflare R2
+        env:
+          PLUGIN_PUBLISH_SECRET: ${{ secrets.PLUGIN_PUBLISH_SECRET }}
+        run: |
+          ZIP_NAME="马小慧拍卖行狙击枪正式销售版1.61版本.zip"
+          if [ -z "$PLUGIN_PUBLISH_SECRET" ]; then
+            echo "Missing repository secret: PLUGIN_PUBLISH_SECRET"
+            exit 1
+          fi
+          RESPONSE=$(curl --show-error --silent \
+            -w "\\nHTTP_STATUS:%{http_code}" \
+            -X POST "https://wow-mxh.pages.dev/api/admin/publish-plugin" \
+            -H "Authorization: Bearer $PLUGIN_PUBLISH_SECRET" \
+            -H "Content-Type: application/zip" \
+            -H "X-Plugin-Version: 1.61" \
+            -H "X-Plugin-Filename: %E9%A9%AC%E5%B0%8F%E6%85%A7%E6%8B%8D%E5%8D%96%E8%A1%8C%E7%8B%99%E5%87%BB%E6%9E%AA%E6%AD%A3%E5%BC%8F%E9%94%80%E5%94%AE%E7%89%881.61%E7%89%88%E6%9C%AC.zip" \
+            --data-binary "@dist/$ZIP_NAME")
+          echo "$RESPONSE"
+          STATUS=$(echo "$RESPONSE" | sed -n 's/.*HTTP_STATUS://p')
+          if [ "$STATUS" != "200" ]; then
+            echo "Cloudflare publish failed with HTTP $STATUS"
+            exit 1
+          fi
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 马小慧拍卖行狙击枪正式销售版1.61
+          path: dist/马小慧拍卖行狙击枪正式销售版1.61版本.zip
+          if-no-files-found: error
+          retention-days: 30
