@@ -564,7 +564,7 @@ local function SearchAuctionItem(itemID,forSniping)
 end
 -- 购买失败后立即作废所有旧购买数据；WAIT_RESULTS 阶段禁止再次购买，
 -- 只有拍卖行发出新结果更新事件后，才会重新生成 candidate。
-local function RefreshAfterPurchaseFailure(itemID,message,searchDelay)
+local function RefreshAfterPurchaseFailure(itemID,message)
   itemID=tonumber(itemID)
   local wasBrute=candidate and candidate.brute
   if wasBrute then
@@ -578,21 +578,7 @@ local function RefreshAfterPurchaseFailure(itemID,message,searchDelay)
   end
   -- 暴力模式不自动搜索：失败后等待下一次滚轮触发。
   if not wasBrute and ahIsOpen and itemID then
-    searchDelay=math.max(0,tonumber(searchDelay) or 0)
-    if searchDelay>0 and C_Timer and type(C_Timer.After)=="function" then
-      -- 自动扫描由 OnUpdate 按设定时间恢复；手动模式由计时器恢复。
-      if autoSniping then
-        autoNextScanAt=GetTime()+searchDelay
-      else
-        C_Timer.After(searchDelay,function()
-          if ahIsOpen and not autoSniping and state=="IDLE" then
-            SearchAuctionItem(itemID,true)
-          end
-        end)
-      end
-    else
-      SearchAuctionItem(itemID,true)
-    end
+    SearchAuctionItem(itemID,true)
   end
 end
 local function StartSearch(selected)
@@ -1549,7 +1535,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   elseif event=="COMMODITY_PURCHASE_FAILED" then
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
-      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "购买失败/已被抢先买走" or (autoSniping and nil or "购买失败或商品已被抢先买走，旧候选已作废并刷新。"),0.5)
+      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "购买失败/已被抢先买走" or (autoSniping and nil or "购买失败或商品已被抢先买走，旧候选已作废并刷新。"))
     end
   -- AUCTION_HOUSE_SHOW_ERROR 是通用界面事件，不用于重置狙击状态；搜索超时由 OnUpdate 处理。
   end
