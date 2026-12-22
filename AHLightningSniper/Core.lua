@@ -37,6 +37,7 @@ local fishingSilver=math.max(0,math.floor(tonumber(DB.fishingSilver) or 0))
 local fishingCopper=math.max(0,math.floor(tonumber(DB.fishingCopper) or 0))
 local pendingFishingPost=nil
 local fishingSearchPaused=false
+local purchaseSearchPaused=false
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
 local bruteRequestCount=0
 local autoHarvestNumerator=tonumber(DB.autoHarvestNumerator) or 2
@@ -532,6 +533,7 @@ local function SearchAuctionHouseUI(itemID,itemName)
   return false
 end
 local function SearchAuctionItem(itemID,forSniping)
+  if purchaseSearchPaused then return false end
   local api=C_AuctionHouse
   if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
     Say("当前客户端没有可用的原生拍卖行搜索 API。"); return false
@@ -566,6 +568,7 @@ end
 -- 购买失败后立即作废所有旧购买数据；WAIT_RESULTS 阶段禁止再次购买，
 -- 只有拍卖行发出新结果更新事件后，才会重新生成 candidate。
 local function RefreshAfterPurchaseFailure(itemID,message)
+  purchaseSearchPaused=false
   itemID=tonumber(itemID)
   local wasBrute=candidate and candidate.brute
   if wasBrute then
@@ -617,6 +620,7 @@ local function Buy(selected)
   local requestAt=GetTime()
   local foundAt=tonumber(candidate.foundAt) or requestAt
   local requestDelay=math.max(0,requestAt-foundAt)
+  purchaseSearchPaused=true
   state,stateStarted="BUYING",requestAt
   candidate.buyStartedAt=requestAt
   local failedItemID=candidate.itemID
@@ -642,6 +646,7 @@ local function StartBrutePurchase(selected)
     searchSequence=searchSequence, brute=true
   }
   quote=nil
+  purchaseSearchPaused=true
   state,stateStarted="BUYING",GetTime()
   bruteRequestCount=bruteRequestCount+1
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
@@ -1408,7 +1413,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     return
   end
   if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
-  elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; autoSniping=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
+  elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; autoSniping=false; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="AUCTION_HOUSE_AUCTION_CREATED" then
     if pendingFishingPost then
       local posted=pendingFishingPost
@@ -1547,6 +1552,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
       Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
+      purchaseSearchPaused=false
       Reset()
     end
   elseif event=="COMMODITY_PURCHASED" then
@@ -1556,6 +1562,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
       Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
+      purchaseSearchPaused=false
       Reset()
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
@@ -1576,7 +1583,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   local f=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
   local typing=f and f.IsObjectType and f:IsObjectType("EditBox")
   Bind(ahIsOpen and not typing)
-  if autoSniping and ahIsOpen and not fishingSearchPaused and state=="IDLE" and GetTime()>=autoNextScanAt then
+  if autoSniping and ahIsOpen and not fishingSearchPaused and not purchaseSearchPaused and state=="IDLE" and GetTime()>=autoNextScanAt then
     local selected=SelectedItem()
     if not selected then
       StopAutoSniping("自动搜索已停止：当前没有选中的目标。")
@@ -1604,7 +1611,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     else
       Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
     end
-  elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>2 then
+  elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>5 then
     if state=="BUYING" and C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase then pcall(C_AuctionHouse.CancelCommoditiesPurchase) end
     local failedItemID=candidate and candidate.itemID
     RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。"))
