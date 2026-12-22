@@ -692,8 +692,6 @@ end
 local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
 key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
 local function BruteWheelPurchase()
-  -- 诊断监听：只要滚轮绑定成功触发此回调，就输出白色文字。
-  Say("监听：已收到滚轮事件。","info")
   if not bruteMode or not ahIsOpen or not HasValidLicense() then return end
   if state~="IDLE" and state~="BRUTE_READY" then return end
   StartBrutePurchase(SelectedItem())
