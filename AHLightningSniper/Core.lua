@@ -576,6 +576,8 @@ local function RefreshAfterPurchaseFailure(itemID,message)
     local priceText=currentPrice and (Money(currentPrice).."/个") or "暂无报价"
     local reason=message or "购买失败"
     Reset(nil,nil,true)
+    -- 暴力模式购买失败后进入专用待命状态，允许下一次滚轮重新发起购买。
+    state="BRUTE_READY"
     Say("暴力失败 #" .. tostring(bruteRequestCount) .. "｜当前价：" .. priceText .. "｜" .. reason,"error")
   else
     Reset(message,"error",true)
@@ -674,7 +676,7 @@ local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
 key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
 local function BruteWheelPurchase()
   if not bruteMode or not ahIsOpen or not HasValidLicense() then return end
-  if state~="IDLE" then return end
+  if state~="IDLE" and state~="BRUTE_READY" then return end
   StartBrutePurchase(SelectedItem())
 end
 local wheelUpButton=CreateFrame("Button","AHLightningSniperWheelUpButton",UIParent)
