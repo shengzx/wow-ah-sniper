@@ -2,7 +2,7 @@
 ## Title: 马小慧拍卖狙击
 ## Notes: 狙击清单管理与空格双阶段限价购买
 ## Author: 马小慧
-## Version: 0.5.0
+## Version: 1.61
 ## SavedVariables: AHLightningSniperAccountDB
 ## SavedVariablesPerCharacter: AHLightningSniperDB
 
