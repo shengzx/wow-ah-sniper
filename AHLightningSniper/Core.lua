@@ -1611,13 +1611,12 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     cleanupUntil=0
     purchaseSearchPaused=false
     stateStarted=0
+    local itemID=cleanupItemID
+    cleanupItemID=nil
     if cleanupWasBrute then
       state="BRUTE_READY"
     else
       state="IDLE"
-      local itemID=cleanupItemID
-      cleanupItemID=nil
-      cleanupWasBrute=false
       if ahIsOpen and itemID then SearchAuctionItem(itemID,true) end
     end
     cleanupWasBrute=false
