@@ -42,7 +42,7 @@ local purchaseSearchPaused=false
 local cleanupUntil=0
 local cleanupItemID=nil
 local cleanupWasBrute=false
-local CLEANUP_DELAY=1.0
+local CLEANUP_DELAY=0.5
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
 local autoHarvestNumerator=tonumber(DB.autoHarvestNumerator) or 2
 local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 10
@@ -582,7 +582,7 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
     else
       Say("购买失败清理失败：客户端没有 CancelCommoditiesPurchase 接口。","error")
     end
-    Say("购买失败："..tostring(message or "商品可能已被抢先买走").."；已请求清理，等待1秒。","error")
+    Say("购买失败："..tostring(message or "商品可能已被抢先买走").."；已请求清理，等待0.5秒。","error")
     return
   end
 
