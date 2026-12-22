@@ -579,6 +579,7 @@ local function RefreshAfterPurchaseFailure(itemID,message)
     -- 暴力模式购买失败后进入专用待命状态，允许下一次滚轮重新发起购买。
     state="BRUTE_READY"
     Say("暴力失败 #" .. tostring(bruteRequestCount) .. "｜当前价：" .. priceText .. "｜" .. reason,"error")
+    Say("监听：购买失败处理完成，等待下一次滚轮事件。","info")
   else
     Reset(message,"error",true)
   end
@@ -675,6 +676,8 @@ end
 local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
 key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
 local function BruteWheelPurchase()
+  -- 诊断监听：只要滚轮绑定成功触发此回调，就输出白色文字。
+  Say("监听：已收到滚轮事件。","info")
   if not bruteMode or not ahIsOpen or not HasValidLicense() then return end
   if state~="IDLE" and state~="BRUTE_READY" then return end
   StartBrutePurchase(SelectedItem())
