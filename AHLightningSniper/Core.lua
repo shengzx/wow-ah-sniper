@@ -36,6 +36,7 @@ local fishingGold=math.max(0,math.floor(tonumber(DB.fishingGold) or 0))
 local fishingSilver=math.max(0,math.floor(tonumber(DB.fishingSilver) or 0))
 local fishingCopper=math.max(0,math.floor(tonumber(DB.fishingCopper) or 0))
 local pendingFishingPost=nil
+local fishingSearchPaused=false
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
 local bruteRequestCount=0
 local autoHarvestNumerator=tonumber(DB.autoHarvestNumerator) or 2
@@ -699,6 +700,11 @@ end
 
 local function StartFishingPost()
   if not fishingMode or not ahIsOpen or not HasValidLicense() then return end
+  if pendingFishingPost or fishingSearchPaused then return end
+  if state=="BUYING" or state=="CONFIRMING" then
+    Say("当前正在处理购买请求，请稍后再放饵。","error")
+    return
+  end
   local selected=SelectedItem()
   if not selected then Say("钓鱼模式：请先在狙击清单中选中商品。","error"); return end
   local price=fishingGold*10000+fishingSilver*100+fishingCopper
@@ -718,6 +724,10 @@ local function StartFishingPost()
   if not okLocation or not location then
     Say("无法读取背包物品位置。","error"); return
   end
+  -- 放饵期间锁住狙击状态，避免自动搜索/旧候选与上架请求互相干扰。
+  fishingSearchPaused=true
+  state,activeItemID,candidate,quote="FISHING_POST",nil,nil,nil
+  stateStarted=0
   pendingFishingPost={
     itemID=tonumber(selected.itemID),
     itemName=selected.name or ItemName(selected.itemID),
@@ -729,6 +739,9 @@ local function StartFishingPost()
   local ok,needsConfirmation=pcall(C_AuctionHouse.PostCommodity,location,3,1,price)
   if not ok then
     pendingFishingPost=nil
+    fishingSearchPaused=false
+    state="IDLE"
+    if autoSniping then autoNextScanAt=GetTime() end
     Say("放饵上架请求失败："..tostring(needsConfirmation),"error")
     return
   end
@@ -736,11 +749,17 @@ local function StartFishingPost()
     local confirmOK,confirmError=pcall(C_AuctionHouse.ConfirmPostCommodity,location,3,1,price)
     if not confirmOK then
       pendingFishingPost=nil
+      fishingSearchPaused=false
+      state="IDLE"
+      if autoSniping then autoNextScanAt=GetTime() end
       Say("放饵确认失败："..tostring(confirmError),"error")
       return
     end
   elseif needsConfirmation then
     pendingFishingPost=nil
+    fishingSearchPaused=false
+    state="IDLE"
+    if autoSniping then autoNextScanAt=GetTime() end
     Say("服务器要求二次确认，但当前客户端没有确认接口。","error")
     return
   end
@@ -1394,11 +1413,18 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if pendingFishingPost then
       local posted=pendingFishingPost
       pendingFishingPost=nil
+      fishingSearchPaused=false
+      state="IDLE"
       Say("放饵成功："..posted.itemName.." ×1，单价 "..Money(posted.price).."。","success")
+      -- 收到服务器上架成功事件后，先解除暂停，再立即搜索刚才放饵的商品。
+      SearchAuctionItem(posted.itemID,true)
     end
   elseif event=="AUCTION_MULTISELL_FAILURE" then
     if pendingFishingPost then
       pendingFishingPost=nil
+      fishingSearchPaused=false
+      state="IDLE"
+      if autoSniping then autoNextScanAt=GetTime() end
       Say("放饵失败：服务器未能完成上架。","error")
     end
   elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
@@ -1550,7 +1576,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   local f=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
   local typing=f and f.IsObjectType and f:IsObjectType("EditBox")
   Bind(ahIsOpen and not typing)
-  if autoSniping and ahIsOpen and state=="IDLE" and GetTime()>=autoNextScanAt then
+  if autoSniping and ahIsOpen and not fishingSearchPaused and state=="IDLE" and GetTime()>=autoNextScanAt then
     local selected=SelectedItem()
     if not selected then
       StopAutoSniping("自动搜索已停止：当前没有选中的目标。")
@@ -1563,6 +1589,9 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   if pendingFishingPost and GetTime()-(pendingFishingPost.startedAt or 0)>8 then
     local pending=pendingFishingPost
     pendingFishingPost=nil
+    fishingSearchPaused=false
+    state="IDLE"
+    if autoSniping then autoNextScanAt=GetTime() end
     Say("放饵请求已发出，但暂未收到服务器成功事件；请查看我的拍卖确认是否上架。","error")
   end
   if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>4.0 then
