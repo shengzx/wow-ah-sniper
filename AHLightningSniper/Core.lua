@@ -879,40 +879,14 @@ local normalTitleText="|cffffd45c马小慧拍卖行狙击枪|r  |cffd8c08aVX:sho
 local alertTitleText="|cffffffff马小慧拍卖行狙击枪  发现低价商品！|r"
 title:SetText(normalTitleText)
 
--- 发现符合限价的低价商品后，标题栏持续红色闪烁；直到插件实际发起购买请求才停止。
-local titleAlertTicker=CreateFrame("Frame",nil,UIParent)
-local titleAlertActive=false
-local titleAlertElapsed=0
-local titleAlertRed=false
-titleAlertTicker:SetScript("OnUpdate",function(self,elapsed)
-  if not titleAlertActive then return end
-  titleAlertElapsed=titleAlertElapsed+elapsed
-  if titleAlertElapsed<0.35 then return end
-  titleAlertElapsed=0
-  titleAlertRed=not titleAlertRed
-  if titleAlertRed then
-    titleBar:SetVertexColor(0.95,0.035,0.025,1)
-    title:SetText(alertTitleText)
-  else
-    titleBar:SetVertexColor(0.22,0.15,0.045,0.95)
-    title:SetText(normalTitleText)
-  end
-end)
+-- 发现符合限价的低价商品后，标题栏保持红色；直到插件实际发起购买请求才恢复。
 StopTitleAlert=function()
-  titleAlertActive=false
-  titleAlertElapsed=0
-  titleAlertRed=false
-  titleAlertTicker:Hide()
   titleBar:SetVertexColor(0.22,0.15,0.045,0.95)
   title:SetText(normalTitleText)
 end
 StartTitleAlert=function()
-  titleAlertActive=true
-  titleAlertElapsed=0
-  titleAlertRed=true
   titleBar:SetVertexColor(0.95,0.035,0.025,1)
   title:SetText(alertTitleText)
-  titleAlertTicker:Show()
 end
 
 local divider=panel:CreateTexture(nil,"ARTWORK")
