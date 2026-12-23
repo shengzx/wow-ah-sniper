@@ -29,6 +29,7 @@ end
 -- 恢复用户保存的整体音效音量（0-100）；未设置时不改动游戏原音量。
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
+local StartTitleAlert, StopTitleAlert
 local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterval) or 1.0, 0
 local bruteMode=DB.bruteMode==true
 local fishingMode=DB.fishingMode==true
@@ -636,6 +637,7 @@ local function Buy(selected)
   candidate.buyStartedAt=requestAt
   local failedItemID=candidate.itemID
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
+  if StopTitleAlert then StopTitleAlert() end
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
   if not ok then RefreshAfterPurchaseFailure(failedItemID,autoSniping and "购买请求失败，继续搜索。" or ("发起购买报价失败："..tostring(e))); return end
   if not autoSniping then Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."，正在核对服务器报价。") end
@@ -662,6 +664,7 @@ local function StartBrutePurchase(selected)
   purchaseSearchPaused=true
   state,stateStarted="BUYING",GetTime()
     
+  if StopTitleAlert then StopTitleAlert() end
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
     RefreshAfterPurchaseFailure(candidate.itemID,"请求失败")
@@ -872,7 +875,45 @@ title:SetPoint("CENTER",titleBar,"CENTER",0,0)
 title:SetJustifyH("CENTER")
 title:SetShadowColor(0,0,0,1)
 title:SetShadowOffset(1,-1)
-title:SetText("|cffffd45c马小慧拍卖行狙击枪|r  |cffd8c08aVX:show-zk310|r")
+local normalTitleText="|cffffd45c马小慧拍卖行狙击枪|r  |cffd8c08aVX:show-zk310|r"
+local alertTitleText="|cffffffff马小慧拍卖行狙击枪  发现低价商品！|r"
+title:SetText(normalTitleText)
+
+-- 发现符合限价的低价商品后，标题栏持续红色闪烁；直到插件实际发起购买请求才停止。
+local titleAlertTicker=CreateFrame("Frame",nil,UIParent)
+local titleAlertActive=false
+local titleAlertElapsed=0
+local titleAlertRed=false
+titleAlertTicker:SetScript("OnUpdate",function(self,elapsed)
+  if not titleAlertActive then return end
+  titleAlertElapsed=titleAlertElapsed+elapsed
+  if titleAlertElapsed<0.35 then return end
+  titleAlertElapsed=0
+  titleAlertRed=not titleAlertRed
+  if titleAlertRed then
+    titleBar:SetVertexColor(0.95,0.035,0.025,1)
+    title:SetText(alertTitleText)
+  else
+    titleBar:SetVertexColor(0.22,0.15,0.045,0.95)
+    title:SetText(normalTitleText)
+  end
+end)
+StopTitleAlert=function()
+  titleAlertActive=false
+  titleAlertElapsed=0
+  titleAlertRed=false
+  titleAlertTicker:Hide()
+  titleBar:SetVertexColor(0.22,0.15,0.045,0.95)
+  title:SetText(normalTitleText)
+end
+StartTitleAlert=function()
+  titleAlertActive=true
+  titleAlertElapsed=0
+  titleAlertRed=true
+  titleBar:SetVertexColor(0.95,0.035,0.025,1)
+  title:SetText(alertTitleText)
+  titleAlertTicker:Show()
+end
 
 local divider=panel:CreateTexture(nil,"ARTWORK")
 divider:SetColorTexture(0.72,0.53,0.20,0.65)
@@ -1495,6 +1536,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           else
             message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
           end
+          if StartTitleAlert then StartTitleAlert() end
           -- 候选和 READY 状态已先写入；提醒优先播放声音，再显示屏幕警告，最后发送聊天文字。
           if PlaySound then
             local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
