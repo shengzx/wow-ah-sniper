@@ -1486,6 +1486,8 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if selected and tonumber(selected.itemID)==tonumber(id) then
         local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
         local cap=PriceCap(selected)
+        -- 分开读取全局最低价与符合购买数量限制的最低价；数量限制不能阻止低数量挂单触发绿色提醒。
+        local detectedBest=Cheapest(id,nil)
         -- 每一轮只处理本轮返回的搜索结果；不因上一轮报价失败而拦截相同最低价。
         local best,why=Cheapest(id,minQuantity)
         if best and not autoSniping then
@@ -1519,7 +1521,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           else
             message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
           end
-          if StartTitleAlert then StartTitleAlert(visibleQuantity==1) end
+          if StartTitleAlert then
+            local alertQuantity=detectedBest and tonumber(detectedBest.quantity) or visibleQuantity
+            StartTitleAlert(alertQuantity<2)
+          end
           -- 候选和 READY 状态已先写入；提醒优先播放声音，再显示屏幕警告，最后发送聊天文字。
           if PlaySound then
             local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
@@ -1536,7 +1541,18 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           else
             reason=(why or "没有有效挂单").."；没有符合条件的低价商品，下一次右键继续搜索。"
           end
-          if autoSniping then
+          -- 数量限制开启时，若全局最低价是数量不足 2 个的低价挂单，
+          -- 不创建购买候选，但保留绿色标题提醒，明确提示本次不会购买。
+          local lowQuantityAlert=minQuantity
+            and detectedBest
+            and detectedBest.quantity<2
+            and cap>0
+            and detectedBest.unitPrice<cap
+          if lowQuantityAlert then
+            Reset()
+            if StartTitleAlert then StartTitleAlert(true) end
+            Say("发现数量不足 2 个的低价商品："..tostring(selected.name or ItemName(id)).."，单价 "..Money(detectedBest.unitPrice).."；数量限制已开启，本次不会购买。","info")
+          elseif autoSniping then
             Reset()
           else
             Reset(reason)
