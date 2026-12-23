@@ -1455,7 +1455,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       fishingSearchPaused=false
       state="IDLE"
       Say("放饵成功："..posted.itemName.." ×1，单价 "..Money(posted.price).."。","success")
-      -- 暴力模式下投饵成功不触发普通搜索，避免干扰滚轮直接购买流程。
+      -- 自己投饵成功已确认有一个低价挂单，直接显示绿色准备提醒；
+      -- 暴力模式仍不触发普通搜索，避免干扰滚轮直接购买流程。
+      if StartTitleAlert then StartTitleAlert(true) end
       if not bruteMode then SearchAuctionItem(posted.itemID,true) end
     end
   elseif event=="AUCTION_MULTISELL_FAILURE" then
