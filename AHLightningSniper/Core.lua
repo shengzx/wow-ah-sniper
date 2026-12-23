@@ -1551,7 +1551,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           if lowQuantityAlert then
             Reset()
             if StartTitleAlert then StartTitleAlert(true) end
-            Say("发现数量不足 2 个的低价商品："..tostring(selected.name or ItemName(id)).."，单价 "..Money(detectedBest.unitPrice).."；数量限制已开启，本次不会购买。","info")
+
           elseif autoSniping then
             Reset()
           else
