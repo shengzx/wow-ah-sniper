@@ -878,18 +878,16 @@ title:SetShadowColor(0,0,0,1)
 title:SetShadowOffset(1,-1)
 local normalTitleText="|cffffd45c马小慧拍卖行狙击枪|r  |cffd8c08aVX:show-zk310|r"
 local redAlertTitleText="|cffffffff马小慧拍卖行狙击枪  发现多个低价商品！|r"
-local greenAlertTitleText="|cffffffff马小慧拍卖行狙击枪  发现 1 个低价商品！做好准备！|r"
 title:SetText(normalTitleText)
 
--- 单个低价挂单显示绿色准备提醒；多个低价挂单显示红色购买提醒。
+-- 不再使用绿色提醒；数量不足 2 个时保持普通标题，多个低价商品仍使用红色提醒。
 StopTitleAlert=function()
   titleBar:SetVertexColor(0.22,0.15,0.045,0.95)
   title:SetText(normalTitleText)
 end
 StartTitleAlert=function(isSingle)
   if isSingle then
-    titleBar:SetVertexColor(0.02,0.62,0.12,1)
-    title:SetText(greenAlertTitleText)
+    StopTitleAlert()
   else
     titleBar:SetVertexColor(0.95,0.035,0.025,1)
     title:SetText(redAlertTitleText)
@@ -1550,7 +1548,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             and detectedBest.unitPrice<cap
           if lowQuantityAlert then
             Reset()
-            if StartTitleAlert then StartTitleAlert(true) end
 
           elseif autoSniping then
             Reset()
