@@ -341,6 +341,7 @@ local function ItemIcon(id)
   return icon or "Interface\\Icons\\INV_Misc_QuestionMark"
 end
 local function Reset(msg,kind,immediateAutoScan)
+  if StopTitleAlert then StopTitleAlert() end
   state,activeItemID,candidate,quote="IDLE",nil,nil,nil; stateStarted=0
   -- 普通扫描结束仍按设置间隔继续；购买失败/超时可立即恢复扫描。
   if autoSniping and ahIsOpen then autoNextScanAt=GetTime()+(immediateAutoScan and 0 or autoInterval) end
@@ -876,17 +877,23 @@ title:SetJustifyH("CENTER")
 title:SetShadowColor(0,0,0,1)
 title:SetShadowOffset(1,-1)
 local normalTitleText="|cffffd45c马小慧拍卖行狙击枪|r  |cffd8c08aVX:show-zk310|r"
-local alertTitleText="|cffffffff马小慧拍卖行狙击枪  发现低价商品！|r"
+local redAlertTitleText="|cffffffff马小慧拍卖行狙击枪  发现多个低价商品！|r"
+local greenAlertTitleText="|cffffffff马小慧拍卖行狙击枪  发现 1 个低价商品！做好准备！|r"
 title:SetText(normalTitleText)
 
--- 发现符合限价的低价商品后，标题栏保持红色；直到插件实际发起购买请求才恢复。
+-- 单个低价挂单显示绿色准备提醒；多个低价挂单显示红色购买提醒。
 StopTitleAlert=function()
   titleBar:SetVertexColor(0.22,0.15,0.045,0.95)
   title:SetText(normalTitleText)
 end
-StartTitleAlert=function()
-  titleBar:SetVertexColor(0.95,0.035,0.025,1)
-  title:SetText(alertTitleText)
+StartTitleAlert=function(isSingle)
+  if isSingle then
+    titleBar:SetVertexColor(0.02,0.62,0.12,1)
+    title:SetText(greenAlertTitleText)
+  else
+    titleBar:SetVertexColor(0.95,0.035,0.025,1)
+    title:SetText(redAlertTitleText)
+  end
 end
 
 local divider=panel:CreateTexture(nil,"ARTWORK")
@@ -1510,7 +1517,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           else
             message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
           end
-          if StartTitleAlert then StartTitleAlert() end
+          if StartTitleAlert then StartTitleAlert(visibleQuantity==1) end
           -- 候选和 READY 状态已先写入；提醒优先播放声音，再显示屏幕警告，最后发送聊天文字。
           if PlaySound then
             local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
