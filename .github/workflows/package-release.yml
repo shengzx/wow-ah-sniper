@@ -1,4 +1,4 @@
-name: Package AH Sniper 1.61
+name: Package AH Sniper 1.7
 
 on:
   push:
@@ -33,7 +33,7 @@ jobs:
           python3 tools/lua_minify.py dist/AHLightningSniper/Core.lua dist/AHLightningSniper/Core.lua.min
           test -s dist/AHLightningSniper/Core.lua.min
           mv dist/AHLightningSniper/Core.lua.min dist/AHLightningSniper/Core.lua
-          ZIP_NAME="马小慧拍卖行狙击枪正式销售版1.61版本.zip"
+          ZIP_NAME="马小慧拍卖行狙击枪正式销售版1.7版本.zip"
           (cd dist && zip -r "$ZIP_NAME" AHLightningSniper)
           cp "dist/$ZIP_NAME" "$ZIP_NAME"
           git config user.name "github-actions[bot]"
@@ -47,7 +47,7 @@ jobs:
         env:
           PLUGIN_PUBLISH_SECRET: ${{ secrets.PLUGIN_PUBLISH_SECRET }}
         run: |
-          ZIP_NAME="马小慧拍卖行狙击枪正式销售版1.61版本.zip"
+          ZIP_NAME="马小慧拍卖行狙击枪正式销售版1.7版本.zip"
           if [ -z "$PLUGIN_PUBLISH_SECRET" ]; then
             echo "Missing repository secret: PLUGIN_PUBLISH_SECRET"
             exit 1
@@ -57,7 +57,7 @@ jobs:
             -X POST "https://wow-mxh.pages.dev/api/admin/publish-plugin" \
             -H "Authorization: Bearer $PLUGIN_PUBLISH_SECRET" \
             -H "Content-Type: application/zip" \
-            -H "X-Plugin-Version: 1.61" \
+            -H "X-Plugin-Version: 1.7" \
             -H "X-Plugin-Filename: %E9%A9%AC%E5%B0%8F%E6%85%A7%E6%8B%8D%E5%8D%96%E8%A1%8C%E7%8B%99%E5%87%BB%E6%9E%AA%E6%AD%A3%E5%BC%8F%E9%94%80%E5%94%AE%E7%89%881.61%E7%89%88%E6%9C%AC.zip" \
             --data-binary "@dist/$ZIP_NAME")
           echo "$RESPONSE"
@@ -69,7 +69,7 @@ jobs:
       - name: Upload ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: 马小慧拍卖行狙击枪正式销售版1.61
-          path: dist/马小慧拍卖行狙击枪正式销售版1.61版本.zip
+          name: 马小慧拍卖行狙击枪正式销售版1.7
+          path: dist/马小慧拍卖行狙击枪正式销售版1.7版本.zip
           if-no-files-found: error
           retention-days: 30
