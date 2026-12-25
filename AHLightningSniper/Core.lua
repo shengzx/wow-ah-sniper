@@ -29,6 +29,7 @@ end
 -- 恢复用户保存的整体音效音量（0-100）；未设置时不改动游戏原音量。
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
+local StartTitleAlert, StopTitleAlert
 local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterval) or 1.0, 0
 local bruteMode=DB.bruteMode==true
 local fishingMode=DB.fishingMode==true
@@ -42,7 +43,7 @@ local purchaseSearchPaused=false
 local cleanupUntil=0
 local cleanupItemID=nil
 local cleanupWasBrute=false
-local CLEANUP_DELAY=1.0
+local CLEANUP_DELAY=0.8
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
 local autoHarvestNumerator=tonumber(DB.autoHarvestNumerator) or 2
 local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 10
@@ -340,6 +341,7 @@ local function ItemIcon(id)
   return icon or "Interface\\Icons\\INV_Misc_QuestionMark"
 end
 local function Reset(msg,kind,immediateAutoScan)
+  if StopTitleAlert then StopTitleAlert() end
   state,activeItemID,candidate,quote="IDLE",nil,nil,nil; stateStarted=0
   -- 普通扫描结束仍按设置间隔继续；购买失败/超时可立即恢复扫描。
   if autoSniping and ahIsOpen then autoNextScanAt=GetTime()+(immediateAutoScan and 0 or autoInterval) end
@@ -582,7 +584,7 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
     else
       Say("购买失败清理失败：客户端没有 CancelCommoditiesPurchase 接口。","error")
     end
-    Say("购买失败："..tostring(message or "商品可能已被抢先买走").."；已请求清理，等待1秒。","error")
+    Say("购买失败，其他人手速更快被抢走了！","error")
     return
   end
 
@@ -636,6 +638,7 @@ local function Buy(selected)
   candidate.buyStartedAt=requestAt
   local failedItemID=candidate.itemID
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
+  if StopTitleAlert then StopTitleAlert() end
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
   if not ok then RefreshAfterPurchaseFailure(failedItemID,autoSniping and "购买请求失败，继续搜索。" or ("发起购买报价失败："..tostring(e))); return end
   if not autoSniping then Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."，正在核对服务器报价。") end
@@ -662,6 +665,7 @@ local function StartBrutePurchase(selected)
   purchaseSearchPaused=true
   state,stateStarted="BUYING",GetTime()
     
+  if StopTitleAlert then StopTitleAlert() end
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
     RefreshAfterPurchaseFailure(candidate.itemID,"请求失败")
@@ -872,7 +876,23 @@ title:SetPoint("CENTER",titleBar,"CENTER",0,0)
 title:SetJustifyH("CENTER")
 title:SetShadowColor(0,0,0,1)
 title:SetShadowOffset(1,-1)
-title:SetText("|cffffd45c马小慧拍卖行狙击枪|r  |cffd8c08aVX:show-zk310|r")
+local normalTitleText="|cffffd45c马小慧拍卖行狙击枪|r  |cffd8c08aVX:show-zk310|r"
+local redAlertTitleText="|cffffffff马小慧拍卖行狙击枪  发现多个低价商品！|r"
+title:SetText(normalTitleText)
+
+-- 不再使用绿色提醒；数量不足 2 个时保持普通标题，多个低价商品仍使用红色提醒。
+StopTitleAlert=function()
+  titleBar:SetVertexColor(0.22,0.15,0.045,0.95)
+  title:SetText(normalTitleText)
+end
+StartTitleAlert=function(isSingle)
+  if isSingle then
+    StopTitleAlert()
+  else
+    titleBar:SetVertexColor(0.95,0.035,0.025,1)
+    title:SetText(redAlertTitleText)
+  end
+end
 
 local divider=panel:CreateTexture(nil,"ARTWORK")
 divider:SetColorTexture(0.72,0.53,0.20,0.65)
@@ -1433,8 +1453,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       fishingSearchPaused=false
       state="IDLE"
       Say("放饵成功："..posted.itemName.." ×1，单价 "..Money(posted.price).."。","success")
-      -- 收到服务器上架成功事件后，先解除暂停，再立即搜索刚才放饵的商品。
-      SearchAuctionItem(posted.itemID,true)
+      -- 自己投饵成功已确认有一个低价挂单，直接显示绿色准备提醒；
+      -- 暴力模式仍不触发普通搜索，避免干扰滚轮直接购买流程。
+      if StartTitleAlert then StartTitleAlert(true) end
+      if not bruteMode then SearchAuctionItem(posted.itemID,true) end
     end
   elseif event=="AUCTION_MULTISELL_FAILURE" then
     if pendingFishingPost then
@@ -1462,6 +1484,8 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if selected and tonumber(selected.itemID)==tonumber(id) then
         local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
         local cap=PriceCap(selected)
+        -- 分开读取全局最低价与符合购买数量限制的最低价；数量限制不能阻止低数量挂单触发绿色提醒。
+        local detectedBest=Cheapest(id,nil)
         -- 每一轮只处理本轮返回的搜索结果；不因上一轮报价失败而拦截相同最低价。
         local best,why=Cheapest(id,minQuantity)
         if best and not autoSniping then
@@ -1495,6 +1519,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           else
             message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
           end
+          if StartTitleAlert then
+            local alertQuantity=detectedBest and tonumber(detectedBest.quantity) or visibleQuantity
+            StartTitleAlert(alertQuantity<2)
+          end
           -- 候选和 READY 状态已先写入；提醒优先播放声音，再显示屏幕警告，最后发送聊天文字。
           if PlaySound then
             local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
@@ -1511,7 +1539,17 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           else
             reason=(why or "没有有效挂单").."；没有符合条件的低价商品，下一次右键继续搜索。"
           end
-          if autoSniping then
+          -- 数量限制开启时，若全局最低价是数量不足 2 个的低价挂单，
+          -- 不创建购买候选，但保留绿色标题提醒，明确提示本次不会购买。
+          local lowQuantityAlert=minQuantity
+            and detectedBest
+            and detectedBest.quantity<2
+            and cap>0
+            and detectedBest.unitPrice<cap
+          if lowQuantityAlert then
+            Reset()
+
+          elseif autoSniping then
             Reset()
           else
             Reset(reason)
