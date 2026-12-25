@@ -40,7 +40,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add "$ZIP_NAME"
           if ! git diff --cached --quiet; then
-            git commit -m "Package release 1.61"
+            git commit -m "Package release 1.7"
             git push
           fi
       - name: Publish latest ZIP to Cloudflare R2
@@ -58,7 +58,7 @@ jobs:
             -H "Authorization: Bearer $PLUGIN_PUBLISH_SECRET" \
             -H "Content-Type: application/zip" \
             -H "X-Plugin-Version: 1.7" \
-            -H "X-Plugin-Filename: %E9%A9%AC%E5%B0%8F%E6%85%A7%E6%8B%8D%E5%8D%96%E8%A1%8C%E7%8B%99%E5%87%BB%E6%9E%AA%E6%AD%A3%E5%BC%8F%E9%94%80%E5%94%AE%E7%89%881.61%E7%89%88%E6%9C%AC.zip" \
+            -H "X-Plugin-Filename: %E9%A9%AC%E5%B0%8F%E6%85%A7%E6%8B%8D%E5%8D%96%E8%A1%8C%E7%8B%99%E5%87%BB%E6%9E%AA%E6%AD%A3%E5%BC%8F%E9%94%80%E5%94%AE%E7%89%881.7%E7%89%88%E6%9C%AC.zip" \
             --data-binary "@dist/$ZIP_NAME")
           echo "$RESPONSE"
           STATUS=$(echo "$RESPONSE" | sed -n 's/.*HTTP_STATUS://p')
