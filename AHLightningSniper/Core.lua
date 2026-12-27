@@ -1455,7 +1455,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if autoSniping then TryAutoSearch() end
     return
   end
-  if not HasValidLicense() then  if not HasValidLicense() then
+  if not HasValidLicense() then
     if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
     if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
     ShowActivationUI()
