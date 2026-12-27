@@ -563,7 +563,7 @@ local function SearchAuctionItem(itemID,forSniping)
   return true
 end
 -- 只有客户端明确返回购买失败时才执行清理；报价超限等其他流程不清理。
-local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
+local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup,diagnostics)
   itemID=tonumber(itemID)
   local wasBrute=candidate and candidate.brute==true
   if shouldCleanup then
@@ -595,7 +595,24 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
     if message then Say(message,"error") end
   else
     Reset(message,"error",true)
-    if ahIsOpen and itemID then SearchAuctionItem(itemID,true) end
+    if diagnostics then
+      local searchCallDoneAt
+      if ahIsOpen and itemID then
+        SearchAuctionItem(itemID,true)
+        searchCallDoneAt=GetTime()
+      end
+      local function elapsed(fromAt,toAt)
+        if not fromAt or not toAt then return "N/A" end
+        return string.format("%.3f",math.max(0,toAt-fromAt))
+      end
+      Say("报价失败时间拆分｜发现→右击 "..elapsed(diagnostics.foundAt,diagnostics.clickAt)
+        .." 秒；右击→购买请求 "..elapsed(diagnostics.clickAt,diagnostics.buyStartedAt)
+        .." 秒；购买请求→收到报价 "..elapsed(diagnostics.buyStartedAt,diagnostics.quoteAt)
+        .." 秒；收到报价→判断失败 "..elapsed(diagnostics.quoteAt,diagnostics.failedAt)
+        .." 秒；失败→下一轮搜索请求 "..elapsed(diagnostics.failedAt,searchCallDoneAt).." 秒。")
+    elseif ahIsOpen and itemID then
+      SearchAuctionItem(itemID,true)
+    end
   end
 end
 local function StartSearch(selected)
@@ -603,6 +620,7 @@ local function StartSearch(selected)
   SearchAuctionItem(selected.itemID,true)
 end
 local function Buy(selected)
+  local clickAt=GetTime()
   if not selected then Reset("当前没有选中的狙击目标。","error"); return end
   if not candidate or state~="READY" then
     Reset("当前没有可用的低价候选，请重新搜索。","error")
@@ -614,6 +632,7 @@ local function Buy(selected)
     Reset("当前低价候选不是选中目标，已放弃购买。","error")
     return
   end
+  candidate.clickAt=clickAt
   -- 使用搜索结果返回时记录的挂单，不再二次扫描/重新搜索。
   -- READY 有效期由 OnUpdate 和此处双重保护，防止按键恰好落在过期边界。
   if GetTime()-(tonumber(candidate.foundAt) or stateStarted)>1.5 then
@@ -1565,12 +1584,14 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
     if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"报价无效"); return end
-    local quoteDelay=math.max(0,GetTime()-(tonumber(candidate.buyStartedAt) or GetTime()))
+    local quoteAt=GetTime()
+    local quoteDelay=math.max(0,quoteAt-(tonumber(candidate.buyStartedAt) or quoteAt))
     quote={unitPrice=unit,totalPrice=total,responseTime=quoteDelay}
     local old=candidate
     local quoteLimit=old.brute and tonumber(old.cap) or TraditionalQuoteLimit(old.cap,old.tolerancePercent)
     local totalLimit=quoteLimit*old.quantity
     if unit>quoteLimit or total>totalLimit then
+      local failedAt=GetTime()
       local msg
       if old.brute then
         msg="报价超限"
@@ -1583,7 +1604,13 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消并立即重搜。"
         end
       end
-      RefreshAfterPurchaseFailure(old.itemID,msg)
+      RefreshAfterPurchaseFailure(old.itemID,msg,false,{
+        foundAt=old.foundAt,
+        clickAt=old.clickAt,
+        buyStartedAt=old.buyStartedAt,
+        quoteAt=quoteAt,
+        failedAt=failedAt
+      })
       return
     end
     state,stateStarted="CONFIRMING",GetTime()
