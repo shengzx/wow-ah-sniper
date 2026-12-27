@@ -75,6 +75,8 @@ local searchAwaitingReady = false
 local browseAwaitingReady, browseStartedAt = false, 0
 local itemKeyTestAwaitingReady, itemKeyTestAwaitingResults = false, false
 local itemKeyTestStartedAt, itemKeyTestItemID = 0, nil
+-- 手动节流测试请求按调用顺序排队；MESSAGE_SENT 无 request ID，只能在隔离测试时按 FIFO 匹配。
+local throttleTestQueue = {}
 local lastSearchReadyAtSend = nil
 local pendingStartAnalysis = nil
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
@@ -1105,10 +1107,15 @@ browseQueryButton:SetScript("OnClick",function()
   itemKeyTestStartedAt=GetTime()
   itemKeyTestItemID=itemID
   itemKeyTestAwaitingResults=true
+  local testRecord={kind="ItemKeys",at=GetTime()}
+  throttleTestQueue[#throttleTestQueue+1]=testRecord
   local ok,err=pcall(api.SearchForItemKeys,{key},sorts)
   local after=ReadThrottleReady()
   itemKeyTestAwaitingReady=ok and after==false
   if not ok then
+    for i=#throttleTestQueue,1,-1 do
+      if throttleTestQueue[i]==testRecord then table.remove(throttleTestQueue,i); break end
+    end
     itemKeyTestAwaitingReady=false
     itemKeyTestAwaitingResults=false
     Say("单目标摘要调用失败："..tostring(err),"error")
@@ -1117,6 +1124,44 @@ browseQueryButton:SetScript("OnClick",function()
   Say("单目标摘要测试｜目标="..tostring(selected.name or ItemName(itemID))
     .."｜ItemID="..itemID.."｜传入ItemKey数量=1"
     .."｜调用前Ready="..tostring(before).."｜调用后Ready="..tostring(after).."。","info")
+end)
+
+-- 普通搜索测试：调用正式狙击流程使用的 SendSearchQuery，但不改变狙击状态，也不触发购买。
+local normalSearchTestButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+normalSearchTestButton:SetSize(110,25)
+normalSearchTestButton:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-136,-118)
+normalSearchTestButton:SetText("普通搜索测试")
+normalSearchTestButton:SetScript("OnClick",function()
+  if not ahIsOpen then Say("请先打开拍卖行。","error"); return end
+  local api=C_AuctionHouse
+  if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
+    Say("当前客户端没有可用的 SendSearchQuery API。","error")
+    return
+  end
+  local selected=SelectedItem()
+  local itemID=selected and tonumber(selected.itemID)
+  if not itemID then Say("普通搜索测试失败：请先选中一个狙击目标。","error"); return end
+  local keyOK,itemKey=pcall(api.MakeItemKey,itemID)
+  if not keyOK or type(itemKey)~="table" then
+    Say("普通搜索测试失败：无法创建 ItemKey。","error")
+    return
+  end
+  local before=ReadThrottleReady()
+  local testRecord={kind="SearchQuery",at=GetTime()}
+  throttleTestQueue[#throttleTestQueue+1]=testRecord
+  MarkThrottleAction("SearchTest")
+  local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
+  local after=ReadThrottleReady()
+  if not ok then
+    for i=#throttleTestQueue,1,-1 do
+      if throttleTestQueue[i]==testRecord then table.remove(throttleTestQueue,i); break end
+    end
+    Say("普通搜索调用失败："..tostring(err),"error")
+    return
+  end
+  Say("普通搜索测试｜目标="..tostring(selected.name or ItemName(itemID))
+    .."｜ItemID="..itemID.."｜调用前Ready="..tostring(before)
+    .."｜调用后Ready="..tostring(after).."。","info")
 end)
 local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
@@ -1570,15 +1615,23 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED" then
     if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
       local now=GetTime()
-      local action=throttleLastAction
-      action.sentAt=now
-      if action.kind=="Search" then
-        -- Search 发送时只保存时间与 Ready，不单独打印，避免刷屏。
-        lastSearchSentAt=now
-        lastSearchReadyAtSend=ReadThrottleReady()
-        lastSearchRecovery=nil
-        searchAwaitingReady=true
-      elseif action.kind=="Browse" then
+      local testRecord=#throttleTestQueue>0 and table.remove(throttleTestQueue,1) or nil
+      if testRecord then
+        local delay=math.max(0,now-(testRecord.at or now))
+        local label=testRecord.kind=="SearchQuery" and "普通搜索测试" or "单目标摘要测试"
+        local apiName=testRecord.kind=="SearchQuery" and "SendSearchQuery" or "SearchForItemKeys"
+        Say(label.."｜"..apiName.."实际发送｜调用后延迟="..string.format("%.3f",delay)
+          .."秒｜发送后Ready="..tostring(ReadThrottleReady()).."。","info")
+      else
+        local action=throttleLastAction
+        action.sentAt=now
+        if action.kind=="Search" then
+          -- Search 发送时只保存时间与 Ready，不单独打印，避免刷屏。
+          lastSearchSentAt=now
+          lastSearchReadyAtSend=ReadThrottleReady()
+          lastSearchRecovery=nil
+          searchAwaitingReady=true
+        elseif action.kind=="Browse" then
         local delay=math.max(0,now-(action.at or now))
         Say("摘要测试｜Browse实际发送｜调用后延迟="..string.format("%.3f",delay)
           .."秒｜发送后Ready="..tostring(ReadThrottleReady()).."。","info")
@@ -1601,6 +1654,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           .."｜Start实际发送="..actualStartTime.."秒｜发送时Ready="..tostring(actualReady)
           .."｜Search→Start调用="..searchToStart.."｜Start调用→实际发送="..startToActual.."。","info")
         pendingStartAnalysis=nil
+        end
       end
     end
     return
