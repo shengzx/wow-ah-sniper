@@ -1869,14 +1869,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             tolerancePercent=autoTolerancePercent
           }
           local message
-          if autoSniping then
-            message="低价："..tostring(selected.name or ItemName(id)).." "..Money(best.unitPrice).."/个；准备自动购买 "..requestQuantity.."/"..visibleQuantity.." 个。"
-          else
-            message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
-          end
+          message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
           if StartTitleAlert then
-            local alertQuantity=detectedBest and tonumber(detectedBest.quantity) or visibleQuantity
-            StartTitleAlert(alertQuantity<2)
+            -- 发现符合条件的低价商品，一律将标题变红；购买仍必须由玩家右击触发。
+            StartTitleAlert(false)
           end
           -- 候选和 READY 状态已先写入；提醒优先播放声音，再显示屏幕警告，最后发送聊天文字。
           if PlaySound then
@@ -1887,7 +1883,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             pcall(RaidNotice_AddMessage,RaidWarningFrame,message,ChatTypeInfo.RAID_WARNING)
           end
           Say(message)
-          if autoSniping then Buy(selected) end
+          -- 不在搜索结果事件中购买；等待玩家真实右击，由 Hotkey -> Buy -> Start 触发购买。
         else
           local reason
           if best then
@@ -2070,9 +2066,10 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       Reset("搜索超时，本轮作废，请重新搜索。","error",true)
     end
   elseif state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
-    -- 候选过期只清除本地缓存，不额外发起搜索；自动模式按原间隔继续扫描。
+    -- 候选过期后清除本地缓存；自动搜索模式立即尝试下一轮，仍受 Ready gate 约束。
     if autoSniping then
       Reset()
+      TryAutoSearch()
     else
       Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
     end
