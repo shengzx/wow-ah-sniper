@@ -72,6 +72,7 @@ local currentSearchItemName = nil
 local throttleContext = nil
 local throttleLastAction = {kind="未知/外部操作", at=0, sentAt=0, readyAtCall=nil}
 local lastSearchSentAt, lastSearchReadyAt, lastSearchRecovery = 0, 0, nil
+local searchAwaitingReady = false
 local startReadyAtCall, startLastSearchSentAt, startLastSearchRecovery = nil, 0, nil
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
 local searchSequence, searchStartedAt = 0, 0
@@ -119,6 +120,8 @@ local function MarkThrottleAction(kind)
   throttleLastAction={kind=kind,at=now,sentAt=0,readyAtCall=ready}
   if kind=="Start" then
     startReadyAtCall=ready
+    -- Start 开始后不再把后续 SYSTEM_READY 归因给上一轮 Search。
+    searchAwaitingReady=false
     startLastSearchSentAt=lastSearchSentAt
     startLastSearchRecovery=lastSearchRecovery
     local sinceSearch=lastSearchSentAt>0 and string.format("%.3f",math.max(0,now-lastSearchSentAt)).."秒" or "N/A"
@@ -1505,10 +1508,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   if event=="AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
     local now=GetTime()
-    if throttleLastAction.kind=="Search" and throttleLastAction.sentAt>0
-      and lastSearchReadyAt<throttleLastAction.sentAt then
+    if searchAwaitingReady and lastSearchSentAt>0 then
       lastSearchReadyAt=now
-      lastSearchRecovery=math.max(0,now-throttleLastAction.sentAt)
+      lastSearchRecovery=math.max(0,now-lastSearchSentAt)
+      searchAwaitingReady=false
     end
     return
   end
@@ -1529,6 +1532,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         lastSearchSentAt=now
         lastSearchReadyAt=0
         lastSearchRecovery=nil
+        searchAwaitingReady=true
       elseif action.kind=="Start" then
         local delay=math.max(0,now-(action.at or now))
         local sinceSearch=startLastSearchSentAt>0 and string.format("%.3f",math.max(0,(action.at or now)-startLastSearchSentAt)).."秒" or "N/A"
@@ -1551,6 +1555,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     ahIsOpen=true
     throttleLastAction={kind="尚无插件请求/外部操作",at=GetTime(),sentAt=0,readyAtCall=ReadThrottleReady()}
     lastSearchSentAt,lastSearchReadyAt,lastSearchRecovery=0,0,nil
+    searchAwaitingReady=false
     LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then
     ahIsOpen=false
