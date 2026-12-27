@@ -72,6 +72,7 @@ local currentSearchItemName = nil
 local throttleLastAction = {kind="未知/外部操作", at=0, sentAt=0, readyAtCall=nil}
 local lastSearchSentAt, lastSearchRecovery = 0, nil
 local searchAwaitingReady = false
+local browseAwaitingReady, browseStartedAt = false, 0
 local startReadyAtCall, startLastSearchSentAt = nil, 0
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
 local searchSequence, searchStartedAt = 0, 0
@@ -1068,31 +1069,57 @@ searchPreviewText:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-139)
 searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别|r")
 searchPreviewText:SetTextColor(0.78,0.76,0.70)
 
--- 手动刷新指定商品：仅用于测试 RefreshCommoditySearchResults 对全局 Ready 状态的影响。
-local refreshCommodityButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-refreshCommodityButton:SetSize(100,25)
-refreshCommodityButton:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-20,-118)
-refreshCommodityButton:SetText("刷新商品")
-refreshCommodityButton:SetScript("OnClick",function()
+-- 手动发送一次拍卖行摘要查询：只观察调用前后及恢复时的全局 Ready 状态。
+local browseQueryButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+browseQueryButton:SetSize(100,25)
+browseQueryButton:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-20,-118)
+browseQueryButton:SetText("摘要测试")
+browseQueryButton:SetScript("OnClick",function()
   if not ahIsOpen then Say("请先打开拍卖行。","error"); return end
-  local selected=SelectedItem()
-  if not selected then Say("请先在狙击清单中选中一个商品。","error"); return end
   local api=C_AuctionHouse
-  if not api or type(api.RefreshCommoditySearchResults)~="function" then
-    Say("当前客户端没有 RefreshCommoditySearchResults API。","error")
+  if not api or type(api.SendBrowseQuery)~="function" then
+    Say("当前客户端没有 SendBrowseQuery API。","error")
     return
   end
+  local filterEnum=Enum and Enum.AuctionHouseFilter
+  local sortEnum=Enum and Enum.AuctionHouseSortOrder
+  if type(filterEnum)~="table" or type(sortEnum)~="table"
+    or sortEnum.Price==nil or sortEnum.Name==nil then
+    Say("摘要测试失败：客户端缺少所需的拍卖行筛选或排序枚举。","error")
+    return
+  end
+  local filters={}
+  for name,value in pairs(filterEnum) do
+    if type(name)=="string" and name:find("Quality",1,true) and value~=nil then
+      filters[#filters+1]=value
+    end
+  end
+  if #filters==0 then
+    Say("摘要测试失败：没有可用的品质筛选项。","error")
+    return
+  end
+  local query={
+    searchString="",
+    sorts={
+      {sortOrder=sortEnum.Price,reverseSort=false},
+      {sortOrder=sortEnum.Name,reverseSort=false},
+    },
+    filters=filters,
+  }
   local before=ReadThrottleReady()
-  MarkThrottleAction("Refresh")
+  MarkThrottleAction("Browse")
   local calledAt=GetTime()
-  local ok,err=pcall(api.RefreshCommoditySearchResults,tonumber(selected.itemID))
+  browseStartedAt=calledAt
+  browseAwaitingReady=true
+  local ok,err=pcall(api.SendBrowseQuery,query)
   local after=ReadThrottleReady()
   if not ok then
-    Say("刷新调用失败："..tostring(err),"error")
+    browseAwaitingReady=false
+    Say("摘要调用失败："..tostring(err),"error")
     return
   end
-  Say("刷新测试｜商品="..tostring(selected.name or ItemName(selected.itemID))
-    .."｜调用前Ready="..tostring(before).."｜调用后Ready="..tostring(after).."。","info")
+  Say("摘要测试｜调用前Ready="..tostring(before)
+    .."｜调用后Ready="..tostring(after).."｜品质筛选数="..#filters.."。","info")
 end)
 local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
@@ -1531,6 +1558,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       lastSearchRecovery=math.max(0,now-lastSearchSentAt)
       searchAwaitingReady=false
     end
+    if browseAwaitingReady then
+      Say("摘要测试｜Ready恢复=true｜调用后耗时="..string.format("%.3f",math.max(0,now-browseStartedAt)).."秒。","info")
+      browseAwaitingReady=false
+    end
     return
   end
   if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED"
@@ -1550,9 +1581,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         lastSearchSentAt=now
         lastSearchRecovery=nil
         searchAwaitingReady=true
-      elseif action.kind=="Refresh" then
+      elseif action.kind=="Browse" then
         local delay=math.max(0,now-(action.at or now))
-        Say("刷新测试｜Refresh实际发送｜调用后延迟="..string.format("%.3f",delay)
+        Say("摘要测试｜Browse实际发送｜调用后延迟="..string.format("%.3f",delay)
           .."秒｜发送后Ready="..tostring(ReadThrottleReady()).."。","info")
       elseif action.kind=="Search" then
         local actualInterval=lastSearchSentAt>0 and string.format("%.3f",math.max(0,now-lastSearchSentAt)).."秒" or "首轮"
