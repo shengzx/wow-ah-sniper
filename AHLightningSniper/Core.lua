@@ -1605,7 +1605,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     end
     return
   end
-  if event=="AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event=="AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+  if event=="AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
     if itemKeyTestAwaitingResults then
       local rows=type(C_AuctionHouse.GetBrowseResults)=="function" and C_AuctionHouse.GetBrowseResults() or {}
       local total=type(rows)=="table" and #rows or 0
