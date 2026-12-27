@@ -67,7 +67,6 @@ end
 local LoadDB, Refresh
 local currentSearchItemID = nil
 local currentSearchItemName = nil
--- 节流专项测试：记录真实 Search 发送间隔、Search 后恢复时间，以及 Start 的实际发送延迟。
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
 local searchSequence, searchStartedAt = 0, 0
 local lastSearchText = nil
@@ -1655,7 +1654,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   if not HasValidLicense() then
     Bind(false); return
   end
-  searchPollElapsed=searchPollElapsed+(elapsed or 0)  searchPollElapsed=searchPollElapsed+(elapsed or 0)
+  searchPollElapsed=searchPollElapsed+(elapsed or 0)
   if searchPollElapsed>=0.20 then
     searchPollElapsed=0
     if ahIsOpen then SyncSearchItem() end
@@ -1678,7 +1677,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     end
     cleanupWasBrute=false
   end
-  -- 自动搜索不再按 0.1/0.3/0.5/1 秒轮询；只由 Ready 事件驱动。
+  -- 自动搜索只由 Ready 事件驱动。
   if pendingFishingPost and GetTime()-(pendingFishingPost.startedAt or 0)>8 then
     local pending=pendingFishingPost
     pendingFishingPost=nil
@@ -1689,10 +1688,10 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>4.0 then
     -- 搜索请求等待 4 秒仍无结果时作废本轮，兼容服务器响应稍慢的情况。
     if autoSniping then
-      Reset(nil,nil,true)
+      Reset()
       TryAutoSearch()
     else
-      Reset("搜索超时，本轮作废，请重新搜索。","error",true)
+      Reset("搜索超时，本轮作废，请重新搜索。","error")
     end
   elseif state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
     -- 候选过期后清除本地缓存；自动搜索模式立即尝试下一轮，仍受 Ready gate 约束。
