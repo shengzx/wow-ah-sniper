@@ -1383,7 +1383,7 @@ intervalButton:SetScript("OnClick",function()
   UpdateAutoControls()
   Say("自动搜索间隔已设为 "..string.format("%.1f",autoInterval).." 秒。")
 end)
-intervalButton:Show()
+intervalButton:Hide() -- 自动搜索改为 Ready 事件驱动，旧的固定间隔设置不再使用。
 UpdateAutoControls()
 -- 传统自动模式参数：收割比例与服务器报价容忍比例，均按账号保存。
 local function UpdateAutoPurchaseControls()
@@ -1866,7 +1866,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           }
           local message
           if autoSniping then
-            message="低价："..tostring(selected.name or ItemName(id)).." "..Money(best.unitPrice).."/个；买 "..requestQuantity.."/"..visibleQuantity.." 个。右键购买。"
+            message="低价："..tostring(selected.name or ItemName(id)).." "..Money(best.unitPrice).."/个；准备自动购买 "..requestQuantity.."/"..visibleQuantity.." 个。"
           else
             message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
           end
@@ -1967,6 +1967,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
       purchaseSearchPaused=false
       Reset()
+      if autoSniping then TryAutoSearch() end
     end
   elseif event=="COMMODITY_PURCHASED" then
     local id,qty=...
@@ -1977,6 +1978,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
       purchaseSearchPaused=false
       Reset()
+      if autoSniping then TryAutoSearch() end
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
