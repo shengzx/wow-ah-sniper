@@ -720,7 +720,11 @@ local function Buy(selected)
   MarkThrottleAction("Start")
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
   if not ok then
-    RefreshAfterPurchaseFailure(failedItemID,autoSniping and "购买请求失败，继续搜索。" or ("发起购买报价失败："..tostring(e)))
+    if autoSniping then
+      StopAutoSniping("自动购买请求调用失败，已停止自动狙击："..tostring(e))
+    else
+      RefreshAfterPurchaseFailure(failedItemID,"发起购买报价失败："..tostring(e))
+    end
     return
   end
   if not autoSniping then Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."，正在核对服务器报价。") end
@@ -1900,6 +1904,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             and detectedBest.unitPrice<cap
           if lowQuantityAlert then
             Reset()
+            if autoSniping then TryAutoSearch() end
 
           elseif autoSniping then
             Reset()
