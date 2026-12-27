@@ -30,7 +30,7 @@ end
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local StartTitleAlert, StopTitleAlert
-local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterval) or 1.0, 0
+local autoSniping = false
 local bruteMode=DB.bruteMode==true
 local fishingMode=DB.fishingMode==true
 local fishingGold=math.max(0,math.floor(tonumber(DB.fishingGold) or 0))
@@ -50,9 +50,8 @@ local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 10
 if autoHarvestNumerator<1 or autoHarvestNumerator>4 or autoHarvestNumerator%1~=0 then autoHarvestNumerator=2 end
 if autoTolerancePercent~=1 and autoTolerancePercent~=5 and autoTolerancePercent~=10 and autoTolerancePercent~=15 and autoTolerancePercent~=20 then autoTolerancePercent=10 end
 if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity~=20 and bruteQuantity~=50 and bruteQuantity~=100 and bruteQuantity~=200 then bruteQuantity=3 end
-if autoInterval~=0.1 and autoInterval~=0.3 and autoInterval~=0.5 and autoInterval~=1.0 then autoInterval=1.0 end
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
-local autoButton, intervalButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButton, bruteQuantityButtons
+local autoButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButton, bruteQuantityButtons
 local harvestRatioButton, toleranceButton, fishingModeButton
 DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
@@ -69,20 +68,6 @@ local LoadDB, Refresh
 local currentSearchItemID = nil
 local currentSearchItemName = nil
 -- 节流专项测试：记录真实 Search 发送间隔、Search 后恢复时间，以及 Start 的实际发送延迟。
-local throttleLastAction = {kind="未知/外部操作", at=0, sentAt=0, readyAtCall=nil}
-local lastSearchSentAt, lastSearchRecovery = 0, nil
-local searchAwaitingReady = false
-local browseAwaitingReady, browseStartedAt = false, 0
-local itemKeyTestAwaitingReady, itemKeyTestAwaitingResults = false, false
-local itemKeyTestStartedAt, itemKeyTestItemID = 0, nil
--- 手动节流测试请求按调用顺序排队；MESSAGE_SENT 无 request ID，只能在隔离测试时按 FIFO 匹配。
-local throttleTestQueue = {}
--- 自动对照测试：每 0.1 秒交替发送普通搜索与单目标摘要搜索，短时运行后自动停止。
-local autoApiTestActive, autoApiTestElapsed, autoApiTestNextAt = false, 0, 0
-local autoApiTestItemID, autoApiTestItemKey, autoApiTestSorts = nil, nil, nil
-local autoApiTestNextKind, autoApiTestCalls, autoApiTestLogUntil = "SearchQuery", 0, 0
-local lastSearchReadyAtSend = nil
-local pendingStartAnalysis = nil
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
 local searchSequence, searchStartedAt = 0, 0
 local lastSearchText = nil
@@ -123,22 +108,7 @@ local function ReadThrottleReady()
   if not ok then return nil end
   return ready==true
 end
-local function MarkThrottleAction(kind)
-  local now=GetTime()
-  local ready=ReadThrottleReady()
-  throttleLastAction={kind=kind,at=now,sentAt=0,readyAtCall=ready}
-  if kind=="Start" then
-    -- 暂存最近一次 Search 实际发送状态与 Start 调用状态；
-    -- 等收到真正的 MESSAGE_SENT 事件时，再一次性输出完整分析日志。
-    pendingStartAnalysis={
-      searchSentAt=lastSearchSentAt,
-      searchReady=lastSearchReadyAtSend,
-      startCallAt=now,
-      startReady=ready
-    }
-    searchAwaitingReady=false
-  end
-end
+
 
 -- 授权系统：第二批激活码统一自生成起 7 天内可使用；成功激活后账号级长期保存。
 local LICENSE_EXPIRES_AT = 1798575126 -- 2026-12-29 20:12:06 UTC（第二批生成时间 + 7 天）
@@ -382,11 +352,9 @@ local function ItemIcon(id)
   end
   return icon or "Interface\\Icons\\INV_Misc_QuestionMark"
 end
-local function Reset(msg,kind,immediateAutoScan)
+local function Reset(msg,kind)
   if StopTitleAlert then StopTitleAlert() end
   state,activeItemID,candidate,quote="IDLE",nil,nil,nil; stateStarted=0
-  -- 普通扫描结束仍按设置间隔继续；购买失败/超时可立即恢复扫描。
-  if autoSniping and ahIsOpen then autoNextScanAt=GetTime()+(immediateAutoScan and 0 or autoInterval) end
   if msg then Say(msg,kind) end
 end
 local function SelectedItem()
@@ -549,7 +517,6 @@ local function SearchAuctionHouseUI(itemID,itemName)
     return false
   end
   if type(bar.StartSearch)=="function" then
-    MarkThrottleAction("Other/UI搜索")
     local ok,err=pcall(bar.StartSearch,bar)
     if not ok then Say("SearchBar:StartSearch 调用失败："..tostring(err)); return false end
     Say("已调用拍卖行界面搜索流程："..name.."。")
@@ -565,7 +532,6 @@ local function SearchAuctionHouseUI(itemID,itemName)
   for i=1,#buttons do
     local button=buttons[i]
     if Usable(button) then
-      MarkThrottleAction("Other/UI搜索按钮")
       local ok,err=pcall(button.Click,button)
       if ok then Say("已触发拍卖行搜索按钮："..name.."。"); return true end
     end
@@ -595,7 +561,6 @@ local function SearchAuctionItem(itemID,forSniping)
     state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
     stateStarted=searchStartedAt
   end
-  MarkThrottleAction("Search")
   local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
   if not ok then
     if forSniping then
@@ -623,7 +588,7 @@ TryAutoSearch=function()
   return SearchAuctionItem(selected.itemID,true)
 end
 -- 只有客户端明确返回购买失败时才执行清理；报价超限等其他流程不清理。
-local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup,diagnostics)
+local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
   itemID=tonumber(itemID)
   local wasBrute=candidate and candidate.brute==true
   if shouldCleanup then
@@ -639,7 +604,6 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup,diagnost
 
     local cancelFn=C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase
     if type(cancelFn)=="function" then
-      MarkThrottleAction("Cancel")
       local ok,err=pcall(cancelFn)
       if not ok then Say("购买失败清理调用异常："..tostring(err),"error") end
     else
@@ -655,23 +619,8 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup,diagnost
     stateStarted=0
     if message then Say(message,"error") end
   else
-    Reset(message,"error",true)
-    if diagnostics then
-      local searchCallDoneAt
-      if ahIsOpen and itemID then
-        if autoSniping then TryAutoSearch() else SearchAuctionItem(itemID,true) end
-        searchCallDoneAt=GetTime()
-      end
-      local function elapsed(fromAt,toAt)
-        if not fromAt or not toAt then return "N/A" end
-        return string.format("%.3f",math.max(0,toAt-fromAt))
-      end
-      Say("报价失败时间拆分｜发现→右击 "..elapsed(diagnostics.foundAt,diagnostics.clickAt)
-        .." 秒；右击→购买请求 "..elapsed(diagnostics.clickAt,diagnostics.buyStartedAt)
-        .." 秒；购买请求→收到报价 "..elapsed(diagnostics.buyStartedAt,diagnostics.quoteAt)
-        .." 秒；收到报价→判断失败 "..elapsed(diagnostics.quoteAt,diagnostics.failedAt)
-        .." 秒；失败→下一轮搜索请求 "..elapsed(diagnostics.failedAt,searchCallDoneAt).." 秒。")
-    elseif ahIsOpen and itemID then
+    Reset(message,"error")
+    if ahIsOpen and itemID then
       if autoSniping then TryAutoSearch() else SearchAuctionItem(itemID,true) end
     end
   end
@@ -681,7 +630,6 @@ local function StartSearch(selected)
   SearchAuctionItem(selected.itemID,true)
 end
 local function Buy(selected)
-  local clickAt=GetTime()
   if not selected then Reset("当前没有选中的狙击目标。","error"); return end
   if not candidate or state~="READY" then
     Reset("当前没有可用的低价候选，请重新搜索。","error")
@@ -693,7 +641,6 @@ local function Buy(selected)
     Reset("当前低价候选不是选中目标，已放弃购买。","error")
     return
   end
-  candidate.clickAt=clickAt
   -- 使用搜索结果返回时记录的挂单，不再二次扫描/重新搜索。
   -- READY 有效期由 OnUpdate 和此处双重保护，防止按键恰好落在过期边界。
   if GetTime()-(tonumber(candidate.foundAt) or stateStarted)>1.5 then
@@ -717,7 +664,6 @@ local function Buy(selected)
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
   if StopTitleAlert then StopTitleAlert() end
   candidate.buyStartedAt=GetTime()
-  MarkThrottleAction("Start")
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
   if not ok then
     if autoSniping then
@@ -753,7 +699,6 @@ local function StartBrutePurchase(selected)
     
   if StopTitleAlert then StopTitleAlert() end
   candidate.buyStartedAt=GetTime()
-  MarkThrottleAction("Start")
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
     RefreshAfterPurchaseFailure(candidate.itemID,"请求失败")
@@ -846,24 +791,20 @@ local function StartFishingPost()
   }
   local postInfo=pendingFishingPost
   -- 48 小时；固定上架 1 个。若服务器要求确认，在同一次空格硬件事件中直接确认，不弹窗。
-  MarkThrottleAction("Other/PostCommodity")
   local ok,needsConfirmation=pcall(C_AuctionHouse.PostCommodity,location,3,1,price)
   if not ok then
     pendingFishingPost=nil
     fishingSearchPaused=false
     state="IDLE"
-    if autoSniping then autoNextScanAt=GetTime() end
     Say("放饵上架请求失败："..tostring(needsConfirmation),"error")
     return
   end
   if needsConfirmation and type(C_AuctionHouse.ConfirmPostCommodity)=="function" then
-    MarkThrottleAction("Other/ConfirmPostCommodity")
     local confirmOK,confirmError=pcall(C_AuctionHouse.ConfirmPostCommodity,location,3,1,price)
     if not confirmOK then
       pendingFishingPost=nil
       fishingSearchPaused=false
       state="IDLE"
-      if autoSniping then autoNextScanAt=GetTime() end
       Say("放饵确认失败："..tostring(confirmError),"error")
       return
     end
@@ -871,7 +812,6 @@ local function StartFishingPost()
     pendingFishingPost=nil
     fishingSearchPaused=false
     state="IDLE"
-    if autoSniping then autoNextScanAt=GetTime() end
     Say("服务器要求二次确认，但当前客户端没有确认接口。","error")
     return
   end
@@ -1097,139 +1037,6 @@ searchPreviewText:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-139)
 searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别|r")
 searchPreviewText:SetTextColor(0.78,0.76,0.70)
 
--- 单目标摘要查询实验：只查询当前选中的商品，不触碰正常狙击搜索流程。
-local browseQueryButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-browseQueryButton:SetSize(110,25)
-browseQueryButton:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-20,-118)
-browseQueryButton:SetText("单目标摘要测试")
-browseQueryButton:SetScript("OnClick",function()
-  if not ahIsOpen then Say("请先打开拍卖行。","error"); return end
-  local api=C_AuctionHouse
-  if not api or type(api.SearchForItemKeys)~="function" then
-    Say("当前客户端没有 SearchForItemKeys API。","error")
-    return
-  end
-  local selected=SelectedItem()
-  local itemID=selected and tonumber(selected.itemID)
-  if not itemID then Say("单目标摘要测试失败：请先选中一个狙击目标。","error"); return end
-  local sortEnum=Enum and Enum.AuctionHouseSortOrder
-  if type(sortEnum)~="table" or sortEnum.Price==nil then
-    Say("单目标摘要测试失败：客户端缺少价格排序枚举。","error")
-    return
-  end
-  local key
-  if type(api.MakeItemKey)=="function" then
-    local keyOK,value=pcall(api.MakeItemKey,itemID)
-    if keyOK then key=value end
-  end
-  if type(key)~="table" then
-    Say("单目标摘要测试失败：无法创建 ItemKey。","error")
-    return
-  end
-  local sorts={{sortOrder=sortEnum.Price,reverseSort=false}}
-  local before=ReadThrottleReady()
-  MarkThrottleAction("ItemKeys")
-  itemKeyTestStartedAt=GetTime()
-  itemKeyTestItemID=itemID
-  itemKeyTestAwaitingResults=true
-  local testRecord={kind="ItemKeys",at=GetTime()}
-  throttleTestQueue[#throttleTestQueue+1]=testRecord
-  local ok,err=pcall(api.SearchForItemKeys,{key},sorts)
-  local after=ReadThrottleReady()
-  itemKeyTestAwaitingReady=ok and after==false
-  if not ok then
-    for i=#throttleTestQueue,1,-1 do
-      if throttleTestQueue[i]==testRecord then table.remove(throttleTestQueue,i); break end
-    end
-    itemKeyTestAwaitingReady=false
-    itemKeyTestAwaitingResults=false
-    Say("单目标摘要调用失败："..tostring(err),"error")
-    return
-  end
-  Say("单目标摘要测试｜目标="..tostring(selected.name or ItemName(itemID))
-    .."｜ItemID="..itemID.."｜传入ItemKey数量=1"
-    .."｜调用前Ready="..tostring(before).."｜调用后Ready="..tostring(after).."。","info")
-end)
-
--- 普通搜索测试：调用正式狙击流程使用的 SendSearchQuery，但不改变狙击状态，也不触发购买。
-local normalSearchTestButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-normalSearchTestButton:SetSize(110,25)
-normalSearchTestButton:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-136,-118)
-normalSearchTestButton:SetText("普通搜索测试")
-normalSearchTestButton:SetScript("OnClick",function()
-  if not ahIsOpen then Say("请先打开拍卖行。","error"); return end
-  local api=C_AuctionHouse
-  if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
-    Say("当前客户端没有可用的 SendSearchQuery API。","error")
-    return
-  end
-  local selected=SelectedItem()
-  local itemID=selected and tonumber(selected.itemID)
-  if not itemID then Say("普通搜索测试失败：请先选中一个狙击目标。","error"); return end
-  local keyOK,itemKey=pcall(api.MakeItemKey,itemID)
-  if not keyOK or type(itemKey)~="table" then
-    Say("普通搜索测试失败：无法创建 ItemKey。","error")
-    return
-  end
-  local before=ReadThrottleReady()
-  local testRecord={kind="SearchQuery",at=GetTime()}
-  throttleTestQueue[#throttleTestQueue+1]=testRecord
-  MarkThrottleAction("SearchTest")
-  local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
-  local after=ReadThrottleReady()
-  if not ok then
-    for i=#throttleTestQueue,1,-1 do
-      if throttleTestQueue[i]==testRecord then table.remove(throttleTestQueue,i); break end
-    end
-    Say("普通搜索调用失败："..tostring(err),"error")
-    return
-  end
-  Say("普通搜索测试｜目标="..tostring(selected.name or ItemName(itemID))
-    .."｜ItemID="..itemID.."｜调用前Ready="..tostring(before)
-    .."｜调用后Ready="..tostring(after).."。","info")
-end)
-
--- 自动对照测试按钮：每 0.1 秒交替调用两种 API；不启动狙击状态，不触发购买。
-local autoApiTestButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-autoApiTestButton:SetSize(110,25)
-autoApiTestButton:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-252,-118)
-local function StopAutoApiTest(reason)
-  if not autoApiTestActive then return end
-  autoApiTestActive=false
-  autoApiTestLogUntil=GetTime()+20 -- 停止后继续观察队列中请求的发送与结果返回
-  autoApiTestButton:SetText("自动搜索测试")
-  Say("自动搜索测试停止｜本轮调用次数="..autoApiTestCalls.."（两种 API 交替）｜已排队请求仍可能继续发送并返回结果。"..(reason or ""),"info")
-end
-local function StartAutoApiTest()
-  if not ahIsOpen then Say("请先打开拍卖行。","error"); return end
-  local api=C_AuctionHouse
-  if not api or type(api.SendSearchQuery)~="function" or type(api.SearchForItemKeys)~="function" or type(api.MakeItemKey)~="function" then
-    Say("自动搜索测试失败：客户端缺少所需搜索 API。","error"); return
-  end
-  local selected=SelectedItem()
-  local itemID=selected and tonumber(selected.itemID)
-  if not itemID then Say("自动搜索测试失败：请先选中一个狙击目标。","error"); return end
-  local keyOK,itemKey=pcall(api.MakeItemKey,itemID)
-  if not keyOK or type(itemKey)~="table" then Say("自动搜索测试失败：无法创建 ItemKey。","error"); return end
-  local sortEnum=Enum and Enum.AuctionHouseSortOrder
-  if type(sortEnum)~="table" or sortEnum.Price==nil then Say("自动搜索测试失败：缺少价格排序枚举。","error"); return end
-  autoApiTestItemID=itemID
-  autoApiTestItemKey=itemKey
-  autoApiTestSorts={{sortOrder=sortEnum.Price,reverseSort=false}}
-  autoApiTestActive=true
-  autoApiTestElapsed=0
-  autoApiTestNextAt=GetTime()
-  autoApiTestNextKind="SearchQuery"
-  autoApiTestCalls=0
-  autoApiTestLogUntil=GetTime()+7
-  autoApiTestButton:SetText("停止自动测试")
-  Say("自动搜索测试开始｜目标="..tostring(selected.name or ItemName(itemID)).."｜每0.1秒交替调用普通搜索与单目标摘要搜索｜最长2秒，约20次调用｜不购买。","info")
-end
-autoApiTestButton:SetText("自动搜索测试")
-autoApiTestButton:SetScript("OnClick",function()
-  if autoApiTestActive then StopAutoApiTest("用户手动停止。") else StartAutoApiTest() end
-end)
-
 local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
 listArea:SetSize(524,177)
@@ -1347,7 +1154,6 @@ end)
 -- 自动狙击模式：只在客户端 Ready 恢复事件后搜索，发现符合条件的低价后立即发起 Start。
 local function UpdateAutoControls()
   if autoButton then autoButton:SetText(autoSniping and "停止自动搜索" or "自动搜索") end
-  if intervalButton then intervalButton:SetText(string.format("间隔：%.1f秒",autoInterval)) end
 end
 StopAutoSniping=function(message)
   autoSniping=false
@@ -1362,7 +1168,6 @@ local function StartAutoSniping()
   if PriceCap(selected)<=0 then Say("请先为当前目标设置大于 0 的最高单价。"); return end
   if not ahIsOpen then Say("请先打开拍卖行。"); return end
   autoSniping=true
-  autoNextScanAt=0
   UpdateAutoControls()
   if not TryAutoSearch() then
     Say("自动搜索已启动｜等待客户端 Ready 恢复事件。","info")
@@ -1374,20 +1179,6 @@ autoButton:SetPoint("TOPLEFT",panel,"TOPLEFT",390,-358)
 autoButton:SetScript("OnClick",function()
   if autoSniping then StopAutoSniping("自动搜索已停止。") else StartAutoSniping() end
 end)
-intervalButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-intervalButton:SetSize(105,27)
-intervalButton:SetPoint("LEFT",saveItem,"RIGHT",12,0)
-intervalButton:SetScript("OnClick",function()
-  if autoInterval==0.1 then autoInterval=0.3
-  elseif autoInterval==0.3 then autoInterval=0.5
-  elseif autoInterval==0.5 then autoInterval=1.0
-  else autoInterval=0.1 end
-  DB.autoInterval=autoInterval
-  SaveDB()
-  UpdateAutoControls()
-  Say("自动搜索间隔已设为 "..string.format("%.1f",autoInterval).." 秒。")
-end)
-intervalButton:Hide() -- 自动搜索改为 Ready 事件驱动，旧的固定间隔设置不再使用。
 UpdateAutoControls()
 -- 传统自动模式参数：收割比例与服务器报价容忍比例，均按账号保存。
 local function UpdateAutoPurchaseControls()
@@ -1590,8 +1381,6 @@ LoadDB=function(showMessage)
   if savedQty==3 or savedQty==5 or savedQty==10 or savedQty==20 or savedQty==50 or savedQty==100 or savedQty==200 then bruteQuantity=savedQty else bruteQuantity=3 end
   UpdateBruteControls()
   Bind(ahIsOpen)
-  local savedInterval=tonumber(DB.autoInterval)
-  if savedInterval==0.1 or savedInterval==0.3 or savedInterval==0.5 or savedInterval==1.0 then autoInterval=savedInterval end
   if minQuantityCheckbox then minQuantityCheckbox:SetChecked(DB.autoMinQuantity2) end
   local selected=SelectedItem()
   if selected then
@@ -1630,7 +1419,7 @@ Refresh=function()
   activationFrame:Hide()
   if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
-local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED","AUCTION_HOUSE_THROTTLED_MESSAGE_SENT","AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED","AUCTION_HOUSE_THROTTLED_SYSTEM_READY","AUCTION_HOUSE_BROWSE_RESULTS_ADDED","AUCTION_HOUSE_BROWSE_RESULTS_UPDATED","AUCTION_HOUSE_BROWSE_FAILURE"}
+local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_SYSTEM_READY"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 local licenseCheckPending = true
 ADDON:SetScript("OnEvent",function(_,event,...)
@@ -1664,114 +1453,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     return
   end
   if event=="AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
-    local now=GetTime()
-    if searchAwaitingReady and lastSearchSentAt>0 then
-      lastSearchRecovery=math.max(0,now-lastSearchSentAt)
-      searchAwaitingReady=false
-    end
-    if browseAwaitingReady then
-      Say("摘要测试｜Ready恢复=true｜调用后耗时="..string.format("%.3f",math.max(0,now-browseStartedAt)).."秒。","info")
-      browseAwaitingReady=false
-    end
-    if itemKeyTestAwaitingReady then
-      Say("单目标摘要测试｜Ready恢复=true｜调用后耗时="..string.format("%.3f",math.max(0,now-itemKeyTestStartedAt)).."秒。","info")
-      itemKeyTestAwaitingReady=false
-    end
     if autoSniping then TryAutoSearch() end
     return
   end
-  if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED"
-    or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT"
-    or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED" then
-    if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
-      local now=GetTime()
-      local testRecord=#throttleTestQueue>0 and table.remove(throttleTestQueue,1) or nil
-      if testRecord then
-        local delay=math.max(0,now-(testRecord.at or now))
-        local label=testRecord.kind=="SearchQuery" and "普通搜索测试" or "单目标摘要测试"
-        local apiName=testRecord.kind=="SearchQuery" and "SendSearchQuery" or "SearchForItemKeys"
-        Say(label.."｜"..apiName.."实际发送｜调用后延迟="..string.format("%.3f",delay)
-          .."秒｜发送后Ready="..tostring(ReadThrottleReady()).."。","info")
-      else
-        local action=throttleLastAction
-        action.sentAt=now
-        if action.kind=="Search" then
-          -- Search 发送时只保存时间与 Ready，不单独打印，避免刷屏。
-          lastSearchSentAt=now
-          lastSearchReadyAtSend=ReadThrottleReady()
-          lastSearchRecovery=nil
-          searchAwaitingReady=true
-        elseif action.kind=="Browse" then
-        local delay=math.max(0,now-(action.at or now))
-        Say("摘要测试｜Browse实际发送｜调用后延迟="..string.format("%.3f",delay)
-          .."秒｜发送后Ready="..tostring(ReadThrottleReady()).."。","info")
-      elseif action.kind=="ItemKeys" then
-        local delay=math.max(0,now-(action.at or now))
-        Say("单目标摘要测试｜SearchForItemKeys实际发送｜调用后延迟="..string.format("%.3f",delay)
-          .."秒｜发送后Ready="..tostring(ReadThrottleReady()).."。","info")
-      elseif action.kind=="Start" and pendingStartAnalysis then
-        local p=pendingStartAnalysis
-        local actualReady=ReadThrottleReady()
-        local searchTime=p.searchSentAt and p.searchSentAt>0 and string.format("%.3f",p.searchSentAt).."秒" or "N/A"
-        local searchReady=tostring(p.searchReady)
-        local startCallTime=string.format("%.3f",p.startCallAt)
-        local actualStartTime=string.format("%.3f",now)
-        local searchToStart=p.searchSentAt and p.searchSentAt>0
-          and string.format("%.3f",math.max(0,p.startCallAt-p.searchSentAt)).."秒" or "N/A"
-        local startToActual=string.format("%.3f",math.max(0,now-p.startCallAt)).."秒"
-        Say("购买节流分析｜Search实际发送="..searchTime.."｜Search发送时Ready="..searchReady
-          .."｜Start调用="..startCallTime.."秒｜Start调用时Ready="..tostring(p.startReady)
-          .."｜Start实际发送="..actualStartTime.."秒｜发送时Ready="..tostring(actualReady)
-          .."｜Search→Start调用="..searchToStart.."｜Start调用→实际发送="..startToActual.."。","info")
-        pendingStartAnalysis=nil
-        end
-      end
-    end
-    return
-  end
-  if event=="AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
-    if autoApiTestLogUntil>GetTime() then
-      local rows=type(C_AuctionHouse.GetBrowseResults)=="function" and C_AuctionHouse.GetBrowseResults() or {}
-      local total=type(rows)=="table" and #rows or 0
-      local found,price,quantity=false,nil,nil
-      for i=1,total do
-        local row=rows[i]
-        local key=type(row)=="table" and row.itemKey or nil
-        if type(key)=="table" and tonumber(key.itemID)==tonumber(autoApiTestItemID) then
-          found=true; price=tonumber(row.minPrice); quantity=tonumber(row.totalQuantity); break
-        end
-      end
-      Say("自动搜索结果｜摘要API｜时间="..string.format("%.3f",GetTime()).."｜找到目标="..tostring(found)
-        .."｜最低价="..tostring(price).."｜总数量="..tostring(quantity).."。","info")
-    end
-    if itemKeyTestAwaitingResults then
-      local rows=type(C_AuctionHouse.GetBrowseResults)=="function" and C_AuctionHouse.GetBrowseResults() or {}
-      local total=type(rows)=="table" and #rows or 0
-      local found,price,quantity=false,nil,nil
-      for i=1,total do
-        local row=rows[i]
-        local key=type(row)=="table" and row.itemKey or nil
-        if type(key)=="table" and tonumber(key.itemID)==tonumber(itemKeyTestItemID) then
-          found=true
-          price=tonumber(row.minPrice)
-          quantity=tonumber(row.totalQuantity)
-          break
-        end
-      end
-      Say("单目标摘要结果｜目标ItemID="..tostring(itemKeyTestItemID)
-        .."｜摘要总条目="..total.."｜找到目标="..tostring(found)
-        .."｜最低价="..tostring(price).."｜总数量="..tostring(quantity).."。","info")
-      itemKeyTestAwaitingResults=false
-    end
-    return
-  elseif event=="AUCTION_HOUSE_BROWSE_FAILURE" then
-    if itemKeyTestAwaitingResults then
-      Say("单目标摘要测试｜服务器返回Browse失败。","error")
-      itemKeyTestAwaitingResults=false
-    end
-    return
-  end
-  if not HasValidLicense() then
+  if not HasValidLicense() then  if not HasValidLicense() then
     if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
     if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
     ShowActivationUI()
@@ -1781,15 +1466,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   if event=="AUCTION_HOUSE_SHOW" then
     ahIsOpen=true
-    throttleLastAction={kind="尚无插件请求/外部操作",at=GetTime(),sentAt=0,readyAtCall=ReadThrottleReady()}
-    lastSearchSentAt,lastSearchRecovery=0,nil
-    lastSearchReadyAtSend=nil
-    pendingStartAnalysis=nil
-    searchAwaitingReady=false
     LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then
     ahIsOpen=false
-    if autoApiTestActive then StopAutoApiTest("拍卖行已关闭。") end
     autoSniping=false; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="AUCTION_HOUSE_AUCTION_CREATED" then
     if pendingFishingPost then
@@ -1808,7 +1487,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       pendingFishingPost=nil
       fishingSearchPaused=false
       state="IDLE"
-      if autoSniping then autoNextScanAt=GetTime() end
       Say("放饵失败：服务器未能完成上架。","error")
     end
   elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
@@ -1821,12 +1499,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     end
   elseif event=="COMMODITY_SEARCH_RESULTS_UPDATED" or event=="COMMODITY_SEARCH_RESULTS_RECEIVED" then
     local id=...
-    if autoApiTestLogUntil>GetTime() and tonumber(id)==tonumber(autoApiTestItemID) then
-      local best,why=Cheapest(id,nil)
-      Say("自动搜索结果｜普通搜索API｜时间="..string.format("%.3f",GetTime())
-        .."｜最低价="..tostring(best and best.unitPrice or "无")
-        .."｜最低价数量="..tostring(best and best.quantity or 0).."。","info")
-    end
     if id then currentSearchItemID=tonumber(id) end
     -- 只有本插件当前发起的搜索（WAIT_RESULTS）才处理结果，避免接管其他页面的搜索。
     if id and state=="WAIT_RESULTS" then
@@ -1925,7 +1597,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     local quoteLimit=old.brute and tonumber(old.cap) or TraditionalQuoteLimit(old.cap,old.tolerancePercent)
     local totalLimit=quoteLimit*old.quantity
     if unit>quoteLimit or total>totalLimit then
-      local failedAt=GetTime()
       local msg
       if old.brute then
         msg="报价超限"
@@ -1938,20 +1609,11 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消并立即重搜。"
         end
       end
-      RefreshAfterPurchaseFailure(old.itemID,msg,false,{
-        foundAt=old.foundAt,
-        clickAt=old.clickAt,
-        buyStartedAt=old.buyStartedAt,
-        quoteAt=quoteAt,
-        failedAt=failedAt
-      })
+      RefreshAfterPurchaseFailure(old.itemID,msg,false)
       return
     end
     state,stateStarted="CONFIRMING",GetTime()
     local failedItemID=candidate.itemID
-    local confirmStartedAt=GetTime()
-    candidate.confirmStartedAt=confirmStartedAt
-    MarkThrottleAction("Confirm")
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
     if not ok then RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
@@ -1991,41 +1653,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
 end)
 ADDON:SetScript("OnUpdate",function(_,elapsed)
   if not HasValidLicense() then
-    if autoApiTestActive then StopAutoApiTest("授权状态不可用。") end
     Bind(false); return
   end
-  if autoApiTestActive then
-    local now=GetTime()
-    autoApiTestElapsed=autoApiTestElapsed+(elapsed or 0)
-    if autoApiTestElapsed>=2.0 then
-      StopAutoApiTest("达到2秒测试上限。")
-    elseif now>=autoApiTestNextAt then
-      autoApiTestNextAt=now+0.1
-      autoApiTestCalls=autoApiTestCalls+1
-      local kind=autoApiTestNextKind
-      autoApiTestNextKind=(kind=="SearchQuery") and "ItemKeys" or "SearchQuery"
-      local before=ReadThrottleReady()
-      local record={kind=kind,at=now,itemID=autoApiTestItemID}
-      throttleTestQueue[#throttleTestQueue+1]=record
-      local ok,err
-      if kind=="SearchQuery" then
-        ok,err=pcall(C_AuctionHouse.SendSearchQuery,autoApiTestItemKey,{},false)
-      else
-        ok,err=pcall(C_AuctionHouse.SearchForItemKeys,{autoApiTestItemKey},autoApiTestSorts)
-      end
-      local after=ReadThrottleReady()
-      if not ok then
-        for i=#throttleTestQueue,1,-1 do
-          if throttleTestQueue[i]==record then table.remove(throttleTestQueue,i); break end
-        end
-        Say("自动搜索调用失败｜"..kind.."｜"..tostring(err),"error")
-      elseif autoApiTestCalls==1 or autoApiTestCalls%10==0 then
-        Say("自动搜索调用#" ..autoApiTestCalls.."｜API="..kind.."｜调用时Ready="..tostring(before)
-          .."｜调用后Ready="..tostring(after).."。","info")
-      end
-    end
-  end
-  searchPollElapsed=searchPollElapsed+(elapsed or 0)
+  searchPollElapsed=searchPollElapsed+(elapsed or 0)  searchPollElapsed=searchPollElapsed+(elapsed or 0)
   if searchPollElapsed>=0.20 then
     searchPollElapsed=0
     if ahIsOpen then SyncSearchItem() end
@@ -2054,7 +1684,6 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     pendingFishingPost=nil
     fishingSearchPaused=false
     state="IDLE"
-    if autoSniping then autoNextScanAt=GetTime() end
     Say("放饵请求已发出，但暂未收到服务器成功事件；请查看我的拍卖确认是否上架。","error")
   end
   if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>4.0 then
