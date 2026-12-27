@@ -600,13 +600,14 @@ local function PurchaseTimingText(c,finishedAt)
   local quoteAt=tonumber(c.quoteAt)
   local confirmAt=tonumber(c.confirmCallAt)
   local confirmSentAt=tonumber(c.confirmSentAt)
+  local lastSentAt=confirmSentAt or sentAt
   local totalStart=clickAt or startAt
   return "计时｜右击→Start "..elapsed(clickAt,startAt)
     .."｜Start→实际发送 "..elapsed(startAt,sentAt)
     .."｜发送→报价 "..elapsed(sentAt,quoteAt)
     .."｜报价→Confirm "..elapsed(quoteAt,confirmAt)
     .."｜Confirm→实际发送 "..elapsed(confirmAt,confirmSentAt)
-    .."｜发送→成交结果 "..elapsed(confirmSentAt,now)
+    .."｜最后发送→结果 "..elapsed(lastSentAt,now)
     .."｜总耗时 "..elapsed(totalStart,now)
 end
 
@@ -1647,7 +1648,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         if autoSniping then
           msg="报价失败：服务器 "..Money(unit).."/个；搜索 "..string.format("%.2f",searchDelay).." 秒，Start→报价 "..string.format("%.2f",quoteDelay).." 秒。已取消，继续搜索。\n"..PurchaseTimingText(old,quoteAt)
         else
-          msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消并立即重搜。"
+          msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消并立即重搜。\n"..PurchaseTimingText(old,quoteAt)
         end
       end
       RefreshAfterPurchaseFailure(old.itemID,msg,false)
