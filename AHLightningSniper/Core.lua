@@ -573,6 +573,7 @@ local function SearchAuctionHouseUI(itemID,itemName)
   Say("搜索文字已填入，但找不到 StartSearch 或可用搜索按钮；未能确认页面刷新。")
   return false
 end
+local TryAutoSearch
 local function SearchAuctionItem(itemID,forSniping)
   if purchaseSearchPaused then return false end
   local api=C_AuctionHouse
@@ -604,6 +605,21 @@ local function SearchAuctionItem(itemID,forSniping)
     return false
   end
   return true
+end
+-- 自动狙击只在客户端 Ready 事件后搜索；若事件已在结果返回前到达，则结果处理时补一次状态检查。
+TryAutoSearch=function()
+  if not autoSniping or not ahIsOpen or fishingSearchPaused or purchaseSearchPaused or state~="IDLE" then return false end
+  if ReadThrottleReady()~=true then return false end
+  local selected=SelectedItem()
+  if not selected then
+    StopAutoSniping("自动搜索已停止：当前没有选中的目标。")
+    return false
+  end
+  if PriceCap(selected)<=0 then
+    StopAutoSniping("自动搜索已停止：当前目标最高单价为 0，请先设置限价。")
+    return false
+  end
+  return SearchAuctionItem(selected.itemID,true)
 end
 -- 只有客户端明确返回购买失败时才执行清理；报价超限等其他流程不清理。
 local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup,diagnostics)
@@ -642,7 +658,7 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup,diagnost
     if diagnostics then
       local searchCallDoneAt
       if ahIsOpen and itemID then
-        SearchAuctionItem(itemID,true)
+        if autoSniping then TryAutoSearch() else SearchAuctionItem(itemID,true) end
         searchCallDoneAt=GetTime()
       end
       local function elapsed(fromAt,toAt)
@@ -655,7 +671,7 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup,diagnost
         .." 秒；收到报价→判断失败 "..elapsed(diagnostics.quoteAt,diagnostics.failedAt)
         .." 秒；失败→下一轮搜索请求 "..elapsed(diagnostics.failedAt,searchCallDoneAt).." 秒。")
     elseif ahIsOpen and itemID then
-      SearchAuctionItem(itemID,true)
+      if autoSniping then TryAutoSearch() else SearchAuctionItem(itemID,true) end
     end
   end
 end
@@ -1341,9 +1357,11 @@ local function StartAutoSniping()
   if PriceCap(selected)<=0 then Say("请先为当前目标设置大于 0 的最高单价。"); return end
   if not ahIsOpen then Say("请先打开拍卖行。"); return end
   autoSniping=true
-  autoNextScanAt=GetTime()
+  autoNextScanAt=0
   UpdateAutoControls()
-
+  if not TryAutoSearch() then
+    Say("自动搜索已启动｜等待客户端 Ready 恢复事件。","info")
+  end
 end
 autoButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 autoButton:SetSize(112,27)
@@ -1654,6 +1672,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       Say("单目标摘要测试｜Ready恢复=true｜调用后耗时="..string.format("%.3f",math.max(0,now-itemKeyTestStartedAt)).."秒。","info")
       itemKeyTestAwaitingReady=false
     end
+    if autoSniping then TryAutoSearch() end
     return
   end
   if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED"
@@ -1863,6 +1882,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             pcall(RaidNotice_AddMessage,RaidWarningFrame,message,ChatTypeInfo.RAID_WARNING)
           end
           Say(message)
+          if autoSniping then Buy(selected) end
         else
           local reason
           if best then
@@ -1882,6 +1902,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
 
           elseif autoSniping then
             Reset()
+            TryAutoSearch()
           else
             Reset(reason)
           end
@@ -2018,20 +2039,12 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       state="BRUTE_READY"
     else
       state="IDLE"
-      if ahIsOpen and itemID then SearchAuctionItem(itemID,true) end
+      if autoSniping then TryAutoSearch()
+      elseif ahIsOpen and itemID then SearchAuctionItem(itemID,true) end
     end
     cleanupWasBrute=false
   end
-  if autoSniping and ahIsOpen and not fishingSearchPaused and not purchaseSearchPaused and state=="IDLE" and GetTime()>=autoNextScanAt then
-    local selected=SelectedItem()
-    if not selected then
-      StopAutoSniping("自动搜索已停止：当前没有选中的目标。")
-    elseif PriceCap(selected)<=0 then
-      StopAutoSniping("自动搜索已停止：当前目标最高单价为 0，请先设置限价。")
-    else
-      SearchAuctionItem(selected.itemID,true)
-    end
-  end
+  -- 自动搜索不再按 0.1/0.3/0.5/1 秒轮询；只由 Ready 事件驱动。
   if pendingFishingPost and GetTime()-(pendingFishingPost.startedAt or 0)>8 then
     local pending=pendingFishingPost
     pendingFishingPost=nil
@@ -2042,7 +2055,12 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   end
   if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>4.0 then
     -- 搜索请求等待 4 秒仍无结果时作废本轮，兼容服务器响应稍慢的情况。
-    if autoSniping then Reset(nil,nil,true) else Reset("搜索超时，本轮作废，请重新搜索。","error",true) end
+    if autoSniping then
+      Reset(nil,nil,true)
+      TryAutoSearch()
+    else
+      Reset("搜索超时，本轮作废，请重新搜索。","error",true)
+    end
   elseif state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
     -- 候选过期只清除本地缓存，不额外发起搜索；自动模式按原间隔继续扫描。
     if autoSniping then
