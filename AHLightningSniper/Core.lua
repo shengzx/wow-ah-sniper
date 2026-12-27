@@ -566,20 +566,25 @@ end
 local function SearchAuctionItem(itemID,forSniping)
   if purchaseSearchPaused then return false end
   local api=C_AuctionHouse
-  if not api or type(api.RefreshCommoditySearchResults)~="function" then
-    Say("当前客户端没有可用的商品刷新 API。"); return false
+  if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
+    Say("当前客户端没有可用的原生拍卖行搜索 API。"); return false
   end
   itemID=tonumber(itemID)
-  if not itemID or itemID<=0 then Say("无法刷新：物品 ID 无效。"); return false end
+  if not itemID or itemID<=0 then Say("无法搜索：物品 ID 无效。"); return false end
+  local okKey,itemKey=pcall(api.MakeItemKey,itemID)
+  if not okKey or not itemKey then
+    if forSniping then Reset("创建物品搜索键失败："..tostring(itemKey))
+    else Say("创建物品搜索键失败："..tostring(itemKey)) end
+    return false
+  end
   if forSniping then
     searchSequence=searchSequence+1
     searchStartedAt=GetTime()
     state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
     stateStarted=searchStartedAt
   end
-  -- 测试：用 RefreshCommoditySearchResults 替代 SendSearchQuery，观察实际发送后的 Ready 状态。
-  MarkThrottleAction("SearchRefresh")
-  local ok,err=pcall(api.RefreshCommoditySearchResults,itemID)
+  MarkThrottleAction("Search")
+  local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
   if not ok then
     if forSniping then
       Reset("调用原生搜索 API 失败："..tostring(err))
@@ -1549,12 +1554,12 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         local delay=math.max(0,now-(action.at or now))
         Say("刷新测试｜Refresh实际发送｜调用后延迟="..string.format("%.3f",delay)
           .."秒｜发送后Ready="..tostring(ReadThrottleReady()).."。","info")
-      elseif action.kind=="SearchRefresh" then
+      elseif action.kind=="Search" then
         local actualInterval=lastSearchSentAt>0 and string.format("%.3f",math.max(0,now-lastSearchSentAt)).."秒" or "首轮"
         local previousRecovery=lastSearchRecovery and string.format("%.3f",lastSearchRecovery).."秒" or "未记录"
         local ready=ReadThrottleReady()
-        Say("狙击刷新｜Refresh实际发送｜实际间隔="..actualInterval
-          .."｜上轮恢复Ready耗时="..previousRecovery
+        Say("搜索间隔测试｜Search实际发送｜设置间隔="..string.format("%.1f",autoInterval)
+          .."秒｜实际间隔="..actualInterval.."｜上轮恢复Ready耗时="..previousRecovery
           .."｜发送后Ready="..tostring(ready).."。","info")
         lastSearchSentAt=now
         lastSearchRecovery=nil
