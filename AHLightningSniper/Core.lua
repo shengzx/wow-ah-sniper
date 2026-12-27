@@ -69,11 +69,10 @@ local LoadDB, Refresh
 local currentSearchItemID = nil
 local currentSearchItemName = nil
 -- 节流专项测试：记录真实 Search 发送间隔、Search 后恢复时间，以及 Start 的实际发送延迟。
-local throttleContext = nil
 local throttleLastAction = {kind="未知/外部操作", at=0, sentAt=0, readyAtCall=nil}
-local lastSearchSentAt, lastSearchReadyAt, lastSearchRecovery = 0, 0, nil
+local lastSearchSentAt, lastSearchRecovery = 0, nil
 local searchAwaitingReady = false
-local startReadyAtCall, startLastSearchSentAt, startLastSearchRecovery = nil, 0, nil
+local startReadyAtCall, startLastSearchSentAt = nil, 0
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
 local searchSequence, searchStartedAt = 0, 0
 local lastSearchText = nil
@@ -123,7 +122,6 @@ local function MarkThrottleAction(kind)
     -- Start 开始后不再把后续 SYSTEM_READY 归因给上一轮 Search。
     searchAwaitingReady=false
     startLastSearchSentAt=lastSearchSentAt
-    startLastSearchRecovery=lastSearchRecovery
     local sinceSearch=lastSearchSentAt>0 and string.format("%.3f",math.max(0,now-lastSearchSentAt)).."秒" or "N/A"
     local recovery=lastSearchRecovery and string.format("%.3f",lastSearchRecovery).."秒" or "尚未记录"
     Say("搜索间隔测试｜Start调用｜设置间隔="..string.format("%.1f",autoInterval)
@@ -696,12 +694,9 @@ local function Buy(selected)
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
   if StopTitleAlert then StopTitleAlert() end
   candidate.buyStartedAt=GetTime()
-  candidate.throttleTrace={requestAt=candidate.buyStartedAt}
-  throttleContext={kind="Start",requestAt=candidate.buyStartedAt}
   MarkThrottleAction("Start")
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
   if not ok then
-    throttleContext=nil
     RefreshAfterPurchaseFailure(failedItemID,autoSniping and "购买请求失败，继续搜索。" or ("发起购买报价失败："..tostring(e)))
     return
   end
@@ -731,11 +726,9 @@ local function StartBrutePurchase(selected)
     
   if StopTitleAlert then StopTitleAlert() end
   candidate.buyStartedAt=GetTime()
-  throttleContext={kind="Start",requestAt=candidate.buyStartedAt}
   MarkThrottleAction("Start")
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
-    throttleContext=nil
     RefreshAfterPurchaseFailure(candidate.itemID,"请求失败")
     return
   end
@@ -1509,7 +1502,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   if event=="AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
     local now=GetTime()
     if searchAwaitingReady and lastSearchSentAt>0 then
-      lastSearchReadyAt=now
       lastSearchRecovery=math.max(0,now-lastSearchSentAt)
       searchAwaitingReady=false
     end
@@ -1530,7 +1522,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           .."秒｜实际间隔="..actualInterval.."｜上轮恢复Ready耗时="..previousRecovery
           .."｜发送后Ready="..tostring(ready).."。","info")
         lastSearchSentAt=now
-        lastSearchReadyAt=0
         lastSearchRecovery=nil
         searchAwaitingReady=true
       elseif action.kind=="Start" then
@@ -1554,7 +1545,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   if event=="AUCTION_HOUSE_SHOW" then
     ahIsOpen=true
     throttleLastAction={kind="尚无插件请求/外部操作",at=GetTime(),sentAt=0,readyAtCall=ReadThrottleReady()}
-    lastSearchSentAt,lastSearchReadyAt,lastSearchRecovery=0,0,nil
+    lastSearchSentAt,lastSearchRecovery=0,nil
     searchAwaitingReady=false
     LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then
@@ -1674,7 +1665,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
-    throttleContext=nil
     if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
@@ -1712,13 +1702,11 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     local failedItemID=candidate.itemID
     local confirmStartedAt=GetTime()
     candidate.confirmStartedAt=confirmStartedAt
-    throttleContext={kind="Confirm",requestAt=confirmStartedAt}
     MarkThrottleAction("Confirm")
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
-    if not ok then throttleContext=nil; RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
+    if not ok then RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
-    throttleContext=nil
     if state=="BUYING" and candidate then
       RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废并刷新。"))
     end
@@ -1729,7 +1717,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
       Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
-      throttleContext=nil
       purchaseSearchPaused=false
       Reset()
     end
@@ -1740,12 +1727,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
       Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
-      throttleContext=nil
       purchaseSearchPaused=false
       Reset()
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
-    throttleContext=nil
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
       RefreshAfterPurchaseFailure(candidate.itemID,"商品可能已被抢先买走",true)
@@ -1806,7 +1791,6 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
     end
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>5 then
-    throttleContext=nil
     local failedItemID=candidate and candidate.itemID
     RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。"))
   end
