@@ -686,8 +686,6 @@ local function Buy(selected)
     return
   end
   local requestAt=GetTime()
-  local foundAt=tonumber(candidate.foundAt) or requestAt
-  local requestDelay=math.max(0,requestAt-foundAt)
   purchaseSearchPaused=true
   state,stateStarted="BUYING",requestAt
   local failedItemID=candidate.itemID
@@ -1661,7 +1659,12 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         -- 分开读取全局最低价与符合购买数量限制的最低价；数量限制不能阻止低数量挂单触发绿色提醒。
         local detectedBest=Cheapest(id,nil)
         -- 每一轮只处理本轮返回的搜索结果；不因上一轮报价失败而拦截相同最低价。
-        local best,why=Cheapest(id,minQuantity)
+        local best,why
+        if minQuantity then
+          best,why=Cheapest(id,minQuantity)
+        else
+          best=detectedBest
+        end
         if best and not autoSniping then
           Say(tostring(selected.name or ItemName(id)).."｜当前最低价："..Money(best.unitPrice).."/个｜数量："..tostring(best.quantity))
         elseif not best and not autoSniping then
