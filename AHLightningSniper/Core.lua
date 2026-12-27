@@ -1698,7 +1698,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     FinishThrottleReadyMonitor("报价不可用")
-    if throttleContext and (throttleContext.kind=="购买" or throttleContext.kind=="暴力购买") then
+    if throttleContext and throttleContext.kind=="Start" then
       local now=GetTime()
       Say("节流诊断｜购买报价不可用事件｜请求发起后 "..string.format("%.3f",math.max(0,now-throttleContext.requestAt)).." 秒。","info")
       throttleContext=nil
