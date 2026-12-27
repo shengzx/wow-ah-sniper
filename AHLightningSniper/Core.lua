@@ -71,7 +71,10 @@ local currentSearchItemName = nil
 -- 全局拍卖行节流诊断上下文：记录最近一次由插件发起的搜索/购买请求。
 -- 暴雪节流事件不带 request ID，因此日志用于观察时间关系，不视为绝对请求归属。
 local throttleContext = nil
--- 购买期间轮询客户端节流系统就绪状态；只在状态变化时输出，避免刷屏。
+-- 持续追踪最近一次由插件触发的请求，用于关联全局节流事件与状态变化。
+local throttleLastAction = {kind="未知/外部操作", at=0, sentAt=0}
+local throttleStatePollElapsed, throttleStateLast = 0, nil
+-- 旧的购买阶段起止快照保留，作为额外校验。
 local throttleReadyPollElapsed, throttleReadyLast, throttleReadyStartedAt = 0, nil, 0
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
 local searchSequence, searchStartedAt = 0, 0
@@ -134,6 +137,13 @@ local function FinishThrottleReadyMonitor(label)
   throttleReadyStartedAt=0
   throttleReadyPollElapsed=0
   throttleReadyLast=nil
+end
+local function MarkThrottleAction(kind)
+  local now=GetTime()
+  throttleLastAction={kind=kind,at=now,sentAt=0}
+  local ready=ReadThrottleReady()
+  Say("节流追踪｜"..kind.."调用前状态："..tostring(ready)
+    .."｜开始记录请求。","info")
 end
 
 -- 授权系统：第二批激活码统一自生成起 7 天内可使用；成功激活后账号级长期保存。
@@ -589,6 +599,7 @@ local function SearchAuctionItem(itemID,forSniping)
   end
   -- 恢复传统原生搜索流程：RefreshCommoditySearchResults 在当前无限服客户端
   -- 未能稳定触发本插件等待的结果事件，因此狙击搜索统一使用 SendSearchQuery。
+  MarkThrottleAction("Search")
   local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
   if not ok then
     if forSniping then
@@ -617,6 +628,7 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup,diagnost
 
     local cancelFn=C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase
     if type(cancelFn)=="function" then
+      MarkThrottleAction("Cancel")
       local ok,err=pcall(cancelFn)
       if not ok then Say("购买失败清理调用异常："..tostring(err),"error") end
     else
@@ -699,6 +711,7 @@ local function Buy(selected)
   candidate.throttleTrace={requestAt=candidate.buyStartedAt}
   throttleContext={kind="Start",requestAt=candidate.buyStartedAt}
   BeginThrottleReadyMonitor("购买",candidate.buyStartedAt)
+  MarkThrottleAction("Start")
   Say("节流诊断｜购买请求发起。","info")
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
   if not ok then
@@ -737,6 +750,7 @@ local function StartBrutePurchase(selected)
   candidate.buyStartedAt=GetTime()
   throttleContext={kind="Start",requestAt=candidate.buyStartedAt}
   BeginThrottleReadyMonitor("暴力购买",candidate.buyStartedAt)
+  MarkThrottleAction("Start")
   Say("节流诊断｜暴力购买请求发起。","info")
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
@@ -1477,7 +1491,7 @@ Refresh=function()
   activationFrame:Hide()
   if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
-local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED","AUCTION_HOUSE_THROTTLED_MESSAGE_SENT","AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED"}
+local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED","AUCTION_HOUSE_THROTTLED_MESSAGE_SENT","AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED","AUCTION_HOUSE_THROTTLED_SYSTEM_READY"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 local licenseCheckPending = true
 ADDON:SetScript("OnEvent",function(_,event,...)
@@ -1510,14 +1524,24 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
     return
   end
+  if event=="AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
+    local now=GetTime()
+    Say("节流追踪｜收到 SYSTEM_READY 事件｜最近插件请求："..tostring(throttleLastAction.kind)
+      .."｜距请求 "..string.format("%.3f",math.max(0,now-(throttleLastAction.at or now))).." 秒。","info")
+    return
+  end
   if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED" then
-    -- 搜索过程不输出全局节流日志；仅在购买上下文中记录，避免聊天框刷屏。
+    local now=GetTime()
+    local label=event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" and "进入队列"
+      or (event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" and "实际发送" or "收到响应")
+    if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
+      throttleLastAction.sentAt=now
+    end
+    Say("全局节流｜"..label.."｜最近插件请求："..tostring(throttleLastAction.kind)
+      .."｜距请求 "..string.format("%.3f",math.max(0,now-(throttleLastAction.at or now))).." 秒。","info")
     if throttleContext and (throttleContext.kind=="Start" or throttleContext.kind=="Confirm") then
-      local now=GetTime()
-      local label=event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" and "进入队列"
-        or (event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" and "实际发送" or "收到节流响应")
-      Say("全局节流｜"..label.."｜当前关联操作："..throttleContext.kind
-        .."｜距最近请求 "..string.format("%.3f",math.max(0,now-throttleContext.requestAt)).." 秒。","info")
+      Say("购买关联｜"..throttleContext.kind.."｜距购买请求 "
+        ..string.format("%.3f",math.max(0,now-throttleContext.requestAt)).." 秒。","info")
     end
     return
   end
@@ -1529,8 +1553,17 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     Bind(false)
     return
   end
-  if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
-  elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; autoSniping=false; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
+  if event=="AUCTION_HOUSE_SHOW" then
+    ahIsOpen=true
+    throttleStateLast=ReadThrottleReady()
+    throttleStatePollElapsed=0
+    Say("节流追踪｜拍卖行打开，初始状态："..tostring(throttleStateLast).."。","info")
+    LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
+  elseif event=="AUCTION_HOUSE_CLOSED" then
+    ahIsOpen=false
+    throttleStateLast=nil
+    throttleStatePollElapsed=0
+    autoSniping=false; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="AUCTION_HOUSE_AUCTION_CREATED" then
     if pendingFishingPost then
       local posted=pendingFishingPost
@@ -1690,6 +1723,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     local confirmStartedAt=GetTime()
     candidate.confirmStartedAt=confirmStartedAt
     throttleContext={kind="Confirm",requestAt=confirmStartedAt}
+    MarkThrottleAction("Confirm")
     Say("购买阶段计时｜报价返回→Confirm 调用 "..string.format("%.3f",math.max(0,confirmStartedAt-quoteAt)).." 秒。","info")
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
     local confirmCallReturnedAt=GetTime()
@@ -1745,19 +1779,25 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     searchPollElapsed=0
     if ahIsOpen then SyncSearchItem() end
   end
-  -- 购买报价等待期间每 0.05 秒检查一次；仅状态变化时记录，避免产生大量日志。
-  if state=="BUYING" and throttleReadyStartedAt>0 then
-    throttleReadyPollElapsed=throttleReadyPollElapsed+(elapsed or 0)
-    if throttleReadyPollElapsed>=0.05 then
-      throttleReadyPollElapsed=0
+  -- 拍卖行打开期间持续监控，不再局限于购买报价等待阶段。
+  -- 只在 true/false 变化时输出，并标注最近一次插件请求及其实际发送时间。
+  if ahIsOpen then
+    throttleStatePollElapsed=throttleStatePollElapsed+(elapsed or 0)
+    if throttleStatePollElapsed>=0.05 then
+      throttleStatePollElapsed=0
       local ready=ReadThrottleReady()
-      if ready~=nil and ready~=throttleReadyLast then
-        Say("节流状态诊断｜系统就绪状态变化："..tostring(throttleReadyLast).."→"..tostring(ready)
-          .."｜请求发起后 "..string.format("%.3f",math.max(0,GetTime()-throttleReadyStartedAt)).." 秒。","info")
-        throttleReadyLast=ready
+      if ready~=nil and ready~=throttleStateLast then
+        local now=GetTime()
+        local action=throttleLastAction or {}
+        Say("节流状态变化｜"..tostring(throttleStateLast).."→"..tostring(ready)
+          .."｜最近请求："..tostring(action.kind or "未知")
+          .."｜距请求 "..string.format("%.3f",math.max(0,now-(action.at or now))).." 秒"
+          .."｜距实际发送 "..(action.sentAt and action.sentAt>0 and string.format("%.3f",math.max(0,now-action.sentAt)) or "N/A").." 秒。","info")
+        throttleStateLast=ready
       end
     end
-  elseif state~="BUYING" and throttleReadyStartedAt>0 then
+  end
+  if state~="BUYING" and throttleReadyStartedAt>0 then
     FinishThrottleReadyMonitor("购买流程结束")
   end
   local f=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
