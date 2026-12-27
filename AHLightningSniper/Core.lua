@@ -555,6 +555,7 @@ local function SearchAuctionHouseUI(itemID,itemName)
     return false
   end
   if type(bar.StartSearch)=="function" then
+    MarkThrottleAction("Other/UI搜索")
     local ok,err=pcall(bar.StartSearch,bar)
     if not ok then Say("SearchBar:StartSearch 调用失败："..tostring(err)); return false end
     Say("已调用拍卖行界面搜索流程："..name.."。")
@@ -570,6 +571,7 @@ local function SearchAuctionHouseUI(itemID,itemName)
   for i=1,#buttons do
     local button=buttons[i]
     if Usable(button) then
+      MarkThrottleAction("Other/UI搜索按钮")
       local ok,err=pcall(button.Click,button)
       if ok then Say("已触发拍卖行搜索按钮："..name.."。"); return true end
     end
@@ -846,6 +848,7 @@ local function StartFishingPost()
   }
   local postInfo=pendingFishingPost
   -- 48 小时；固定上架 1 个。若服务器要求确认，在同一次空格硬件事件中直接确认，不弹窗。
+  MarkThrottleAction("Other/PostCommodity")
   local ok,needsConfirmation=pcall(C_AuctionHouse.PostCommodity,location,3,1,price)
   if not ok then
     pendingFishingPost=nil
@@ -856,6 +859,7 @@ local function StartFishingPost()
     return
   end
   if needsConfirmation and type(C_AuctionHouse.ConfirmPostCommodity)=="function" then
+    MarkThrottleAction("Other/ConfirmPostCommodity")
     local confirmOK,confirmError=pcall(C_AuctionHouse.ConfirmPostCommodity,location,3,1,price)
     if not confirmOK then
       pendingFishingPost=nil
@@ -1557,6 +1561,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     ahIsOpen=true
     throttleStateLast=ReadThrottleReady()
     throttleStatePollElapsed=0
+    throttleLastAction={kind="尚无插件请求/外部操作",at=GetTime(),sentAt=0}
     Say("节流追踪｜拍卖行打开，初始状态："..tostring(throttleStateLast).."。","info")
     LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then
