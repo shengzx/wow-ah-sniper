@@ -73,7 +73,8 @@ local throttleLastAction = {kind="未知/外部操作", at=0, sentAt=0, readyAtC
 local lastSearchSentAt, lastSearchRecovery = 0, nil
 local searchAwaitingReady = false
 local browseAwaitingReady, browseStartedAt = false, 0
-local startReadyAtCall, startLastSearchSentAt = nil, 0
+local lastSearchReadyAtSend = nil
+local pendingStartAnalysis = nil
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
 local searchSequence, searchStartedAt = 0, 0
 local lastSearchText = nil
@@ -119,15 +120,15 @@ local function MarkThrottleAction(kind)
   local ready=ReadThrottleReady()
   throttleLastAction={kind=kind,at=now,sentAt=0,readyAtCall=ready}
   if kind=="Start" then
-    startReadyAtCall=ready
-    -- Start 开始后不再把后续 SYSTEM_READY 归因给上一轮 Search。
+    -- 暂存最近一次 Search 实际发送状态与 Start 调用状态；
+    -- 等收到真正的 MESSAGE_SENT 事件时，再一次性输出完整分析日志。
+    pendingStartAnalysis={
+      searchSentAt=lastSearchSentAt,
+      searchReady=lastSearchReadyAtSend,
+      startCallAt=now,
+      startReady=ready
+    }
     searchAwaitingReady=false
-    startLastSearchSentAt=lastSearchSentAt
-    local sinceSearch=lastSearchSentAt>0 and string.format("%.3f",math.max(0,now-lastSearchSentAt)).."秒" or "N/A"
-    local recovery=lastSearchRecovery and string.format("%.3f",lastSearchRecovery).."秒" or "尚未记录"
-    Say("搜索间隔测试｜Start调用｜设置间隔="..string.format("%.1f",autoInterval)
-      .."秒｜调用时Ready="..tostring(ready).."｜距最近Search发送="..sinceSearch
-      .."｜最近Search恢复耗时="..recovery.."。","info")
   end
 end
 
@@ -1572,35 +1573,30 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local action=throttleLastAction
       action.sentAt=now
       if action.kind=="Search" then
-        local actualInterval=lastSearchSentAt>0 and string.format("%.3f",math.max(0,now-lastSearchSentAt)).."秒" or "首轮"
-        local previousRecovery=lastSearchRecovery and string.format("%.3f",lastSearchRecovery).."秒" or "未记录"
-        local ready=ReadThrottleReady()
-        Say("搜索间隔测试｜Search实际发送｜设置间隔="..string.format("%.1f",autoInterval)
-          .."秒｜实际间隔="..actualInterval.."｜上轮恢复Ready耗时="..previousRecovery
-          .."｜发送后Ready="..tostring(ready).."。","info")
+        -- Search 发送时只保存时间与 Ready，不单独打印，避免刷屏。
         lastSearchSentAt=now
+        lastSearchReadyAtSend=ReadThrottleReady()
         lastSearchRecovery=nil
         searchAwaitingReady=true
       elseif action.kind=="Browse" then
         local delay=math.max(0,now-(action.at or now))
         Say("摘要测试｜Browse实际发送｜调用后延迟="..string.format("%.3f",delay)
           .."秒｜发送后Ready="..tostring(ReadThrottleReady()).."。","info")
-      elseif action.kind=="Search" then
-        local actualInterval=lastSearchSentAt>0 and string.format("%.3f",math.max(0,now-lastSearchSentAt)).."秒" or "首轮"
-        local previousRecovery=lastSearchRecovery and string.format("%.3f",lastSearchRecovery).."秒" or "未记录"
-        local ready=ReadThrottleReady()
-        Say("搜索间隔测试｜Search实际发送｜设置间隔="..string.format("%.1f",autoInterval)
-          .."秒｜实际间隔="..actualInterval.."｜上轮恢复Ready耗时="..previousRecovery
-          .."｜发送后Ready="..tostring(ready).."。","info")
-        lastSearchSentAt=now
-        lastSearchRecovery=nil
-        searchAwaitingReady=true
-      elseif action.kind=="Start" then
-        local delay=math.max(0,now-(action.at or now))
-        local sinceSearch=startLastSearchSentAt>0 and string.format("%.3f",math.max(0,(action.at or now)-startLastSearchSentAt)).."秒" or "N/A"
-        Say("搜索间隔测试｜Start实际发送｜设置间隔="..string.format("%.1f",autoInterval)
-          .."秒｜调用后延迟="..string.format("%.3f",delay).."秒｜调用时Ready="
-          ..tostring(startReadyAtCall).."｜距最近Search发送="..sinceSearch.."。","info")
+      elseif action.kind=="Start" and pendingStartAnalysis then
+        local p=pendingStartAnalysis
+        local actualReady=ReadThrottleReady()
+        local searchTime=p.searchSentAt and p.searchSentAt>0 and string.format("%.3f",p.searchSentAt).."秒" or "N/A"
+        local searchReady=tostring(p.searchReady)
+        local startCallTime=string.format("%.3f",p.startCallAt)
+        local actualStartTime=string.format("%.3f",now)
+        local searchToStart=p.searchSentAt and p.searchSentAt>0
+          and string.format("%.3f",math.max(0,p.startCallAt-p.searchSentAt)).."秒" or "N/A"
+        local startToActual=string.format("%.3f",math.max(0,now-p.startCallAt)).."秒"
+        Say("购买节流分析｜Search实际发送="..searchTime.."｜Search发送时Ready="..searchReady
+          .."｜Start调用="..startCallTime.."秒｜Start调用时Ready="..tostring(p.startReady)
+          .."｜Start实际发送="..actualStartTime.."秒｜发送时Ready="..tostring(actualReady)
+          .."｜Search→Start调用="..searchToStart.."｜Start调用→实际发送="..startToActual.."。","info")
+        pendingStartAnalysis=nil
       end
     end
     return
@@ -1617,6 +1613,8 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     ahIsOpen=true
     throttleLastAction={kind="尚无插件请求/外部操作",at=GetTime(),sentAt=0,readyAtCall=ReadThrottleReady()}
     lastSearchSentAt,lastSearchRecovery=0,nil
+    lastSearchReadyAtSend=nil
+    pendingStartAnalysis=nil
     searchAwaitingReady=false
     LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then
