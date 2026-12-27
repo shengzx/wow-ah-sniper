@@ -1110,9 +1110,9 @@ browseQueryButton:SetScript("OnClick",function()
   MarkThrottleAction("Browse")
   local calledAt=GetTime()
   browseStartedAt=calledAt
-  browseAwaitingReady=true
   local ok,err=pcall(api.SendBrowseQuery,query)
   local after=ReadThrottleReady()
+  browseAwaitingReady=ok and after==false
   if not ok then
     browseAwaitingReady=false
     Say("摘要调用失败："..tostring(err),"error")
