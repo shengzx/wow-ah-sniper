@@ -590,6 +590,8 @@ end
 local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
   itemID=tonumber(itemID)
   local wasBrute=candidate and candidate.brute==true
+  local purchaseDelay=candidate and tonumber(candidate.buyStartedAt)
+    and math.max(0,GetTime()-tonumber(candidate.buyStartedAt)) or nil
   if shouldCleanup then
     cleanupItemID=itemID or (candidate and candidate.itemID)
     cleanupWasBrute=wasBrute
@@ -608,7 +610,7 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
     else
       Say("购买失败清理失败：客户端没有 CancelCommoditiesPurchase 接口。","error")
     end
-    Say("购买失败，其他人手速更快被抢走了！","error")
+    Say("购买失败，其他人手速更快被抢走了！"..(purchaseDelay and "购买耗时 "..string.format("%.2f",purchaseDelay).." 秒。" or ""),"error")
     return
   end
 
