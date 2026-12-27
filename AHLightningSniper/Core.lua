@@ -1175,7 +1175,7 @@ autoApiTestButton:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-252,-118)
 local function StopAutoApiTest(reason)
   if not autoApiTestActive then return end
   autoApiTestActive=false
-  autoApiTestLogUntil=GetTime()+5 -- 停止后继续观察已排队请求返回的结果
+  autoApiTestLogUntil=GetTime()+20 -- 停止后继续观察队列中请求的发送与结果返回
   autoApiTestButton:SetText("自动搜索测试")
   Say("自动搜索测试停止｜本轮调用次数="..autoApiTestCalls.."（两种 API 交替）｜已排队请求仍可能继续发送并返回结果。"..(reason or ""),"info")
 end
