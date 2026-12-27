@@ -1656,14 +1656,13 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if selected and tonumber(selected.itemID)==tonumber(id) then
         local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
         local cap=PriceCap(selected)
-        -- 分开读取全局最低价与符合购买数量限制的最低价；数量限制不能阻止低数量挂单触发绿色提醒。
-        local detectedBest=Cheapest(id,nil)
+        -- 只扫描一次，始终锁定全局最低价；数量限制只判断最低价这一档是否满足，不寻找次低价。
+        local detectedBest,why=Cheapest(id,nil)
         -- 每一轮只处理本轮返回的搜索结果；不因上一轮报价失败而拦截相同最低价。
-        local best,why
-        if minQuantity then
-          best,why=Cheapest(id,minQuantity)
-        else
-          best=detectedBest
+        local best=detectedBest
+        if minQuantity and best and best.quantity<minQuantity then
+          best=nil
+          why="最低价挂单数量不足限购要求（至少 "..minQuantity.." 个）"
         end
         if best and not autoSniping then
           Say(tostring(selected.name or ItemName(id)).."｜当前最低价："..Money(best.unitPrice).."/个｜数量："..tostring(best.quantity))
