@@ -71,6 +71,8 @@ local currentSearchItemName = nil
 -- 全局拍卖行节流诊断上下文：记录最近一次由插件发起的搜索/购买请求。
 -- 暴雪节流事件不带 request ID，因此日志用于观察时间关系，不视为绝对请求归属。
 local throttleContext = nil
+-- 购买期间轮询客户端节流系统就绪状态；只在状态变化时输出，避免刷屏。
+local throttleReadyPollElapsed, throttleReadyLast, throttleReadyStartedAt = 0, nil, 0
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
 local searchSequence, searchStartedAt = 0, 0
 local lastSearchText = nil
@@ -99,6 +101,39 @@ local function Say(s,kind)
   end
   local color=(kind=="error" and "|cffff3333") or (kind=="success" and "|cffffff00") or "|cffffffff"
   DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. color .. message .. "|r")
+end
+
+-- 读取暴雪客户端公开的拍卖行节流系统状态。
+local function ReadThrottleReady()
+  if type(C_AuctionHouse)~="table"
+    or type(C_AuctionHouse.IsThrottledMessageSystemReady)~="function" then
+    return nil
+  end
+  local ok,ready=pcall(C_AuctionHouse.IsThrottledMessageSystemReady)
+  if not ok then return nil end
+  return ready==true
+end
+local function BeginThrottleReadyMonitor(label,requestAt)
+  throttleReadyStartedAt=tonumber(requestAt) or GetTime()
+  throttleReadyPollElapsed=0
+  throttleReadyLast=ReadThrottleReady()
+  if throttleReadyLast==nil then
+    Say("节流状态诊断｜客户端未提供可用的 IsThrottledMessageSystemReady()。","info")
+  else
+    Say("节流状态诊断｜"..label.."发起时系统就绪："..tostring(throttleReadyLast).."。","info")
+  end
+end
+local function FinishThrottleReadyMonitor(label)
+  if throttleReadyStartedAt>0 then
+    local ready=ReadThrottleReady()
+    if ready~=nil then
+      Say("节流状态诊断｜"..label.."时系统就绪："..tostring(ready)
+        .."｜请求发起后 "..string.format("%.3f",math.max(0,GetTime()-throttleReadyStartedAt)).." 秒。","info")
+    end
+  end
+  throttleReadyStartedAt=0
+  throttleReadyPollElapsed=0
+  throttleReadyLast=nil
 end
 
 -- 授权系统：第二批激活码统一自生成起 7 天内可使用；成功激活后账号级长期保存。
@@ -554,16 +589,7 @@ local function SearchAuctionItem(itemID,forSniping)
   end
   -- 恢复传统原生搜索流程：RefreshCommoditySearchResults 在当前无限服客户端
   -- 未能稳定触发本插件等待的结果事件，因此狙击搜索统一使用 SendSearchQuery。
-  local searchRequestAt=GetTime()
-  throttleContext={kind="搜索",requestAt=searchRequestAt}
-  Say("节流诊断｜搜索请求发起。","info")
   local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
-  if ok then
-    Say("节流诊断｜搜索 API 调用返回｜耗时 "..string.format("%.3f",math.max(0,GetTime()-searchRequestAt)).." 秒。","info")
-  else
-    Say("节流诊断｜搜索 API 调用异常："..tostring(err),"info")
-    throttleContext=nil
-  end
   if not ok then
     if forSniping then
       Reset("调用原生搜索 API 失败："..tostring(err))
@@ -672,9 +698,15 @@ local function Buy(selected)
   candidate.buyStartedAt=GetTime()
   candidate.throttleTrace={requestAt=candidate.buyStartedAt}
   throttleContext={kind="购买",requestAt=candidate.buyStartedAt}
+  BeginThrottleReadyMonitor("购买",candidate.buyStartedAt)
   Say("节流诊断｜购买请求发起。","info")
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
-  if not ok then RefreshAfterPurchaseFailure(failedItemID,autoSniping and "购买请求失败，继续搜索。" or ("发起购买报价失败："..tostring(e))); return end
+  if not ok then
+    FinishThrottleReadyMonitor("购买 API 调用失败")
+    throttleContext=nil
+    RefreshAfterPurchaseFailure(failedItemID,autoSniping and "购买请求失败，继续搜索。" or ("发起购买报价失败："..tostring(e)))
+    return
+  end
   local requestElapsed=math.max(0,GetTime()-candidate.buyStartedAt)
   Say("购买链路①请求发起｜API 调用已返回，耗时 "..string.format("%.3f",requestElapsed).." 秒。","info")
   if not autoSniping then Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."，正在核对服务器报价。") end
@@ -704,9 +736,12 @@ local function StartBrutePurchase(selected)
   if StopTitleAlert then StopTitleAlert() end
   candidate.buyStartedAt=GetTime()
   throttleContext={kind="暴力购买",requestAt=candidate.buyStartedAt}
+  BeginThrottleReadyMonitor("暴力购买",candidate.buyStartedAt)
   Say("节流诊断｜暴力购买请求发起。","info")
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
+    FinishThrottleReadyMonitor("暴力购买 API 调用失败")
+    throttleContext=nil
     RefreshAfterPurchaseFailure(candidate.itemID,"请求失败")
     return
   end
@@ -1476,29 +1511,27 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     return
   end
   if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED" then
-    local now=GetTime()
-    local label=event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" and "进入队列"
-      or (event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" and "实际发送" or "收到节流响应")
-    if throttleContext then
+    -- 搜索过程不输出全局节流日志；仅在购买上下文中记录，避免聊天框刷屏。
+    if throttleContext and (throttleContext.kind=="购买" or throttleContext.kind=="暴力购买") then
+      local now=GetTime()
+      local label=event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" and "进入队列"
+        or (event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" and "实际发送" or "收到节流响应")
       Say("全局节流｜"..label.."｜当前关联操作："..throttleContext.kind
         .."｜距最近请求 "..string.format("%.3f",math.max(0,now-throttleContext.requestAt)).." 秒。","info")
-    else
-      Say("全局节流｜"..label.."｜当前没有可关联的插件请求。","info")
-    end
-    -- 保留原购买链路日志，方便与此前测试数据直接比较。
-    if state=="BUYING" and candidate and candidate.throttleTrace then
-      local trace=candidate.throttleTrace
-      local key,oldLabel
-      if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" then
-        key,oldLabel="queuedAt","②进入队列"
-      elseif event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
-        key,oldLabel="sentAt","③实际发送"
-      else
-        key,oldLabel="responseAt","④收到节流响应"
-      end
-      if not trace[key] then
-        trace[key]=now
-        Say("购买链路"..oldLabel.."｜请求发起后 "..string.format("%.3f",math.max(0,now-trace.requestAt)).." 秒。","info")
+      if state=="BUYING" and candidate and candidate.throttleTrace then
+        local trace=candidate.throttleTrace
+        local key,oldLabel
+        if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" then
+          key,oldLabel="queuedAt","②进入队列"
+        elseif event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
+          key,oldLabel="sentAt","③实际发送"
+        else
+          key,oldLabel="responseAt","④收到节流响应"
+        end
+        if not trace[key] then
+          trace[key]=now
+          Say("购买链路"..oldLabel.."｜请求发起后 "..string.format("%.3f",math.max(0,now-trace.requestAt)).." 秒。","info")
+        end
       end
     end
     return
@@ -1542,11 +1575,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       Reset("搜索结果属于单件物品，不属于当前版本支持的 Commodity 商品；本次只支持草药、矿石、布料等可堆叠商品。")
     end
   elseif event=="COMMODITY_SEARCH_RESULTS_UPDATED" or event=="COMMODITY_SEARCH_RESULTS_RECEIVED" then
-    if throttleContext and throttleContext.kind=="搜索" then
-      local now=GetTime()
-      Say("节流诊断｜搜索结果事件返回｜请求发起后 "..string.format("%.3f",math.max(0,now-throttleContext.requestAt)).." 秒。","info")
-      throttleContext=nil
-    end
     local id=...
     if id then currentSearchItemID=tonumber(id) end
     -- 只有本插件当前发起的搜索（WAIT_RESULTS）才处理结果，避免接管其他页面的搜索。
@@ -1632,6 +1660,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
+    FinishThrottleReadyMonitor("收到报价")
     if throttleContext and (throttleContext.kind=="购买" or throttleContext.kind=="暴力购买") then
       local now=GetTime()
       Say("节流诊断｜购买报价事件返回｜请求发起后 "..string.format("%.3f",math.max(0,now-throttleContext.requestAt)).." 秒。","info")
@@ -1677,6 +1706,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not ok then RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
+    FinishThrottleReadyMonitor("报价不可用")
     if throttleContext and (throttleContext.kind=="购买" or throttleContext.kind=="暴力购买") then
       local now=GetTime()
       Say("节流诊断｜购买报价不可用事件｜请求发起后 "..string.format("%.3f",math.max(0,now-throttleContext.requestAt)).." 秒。","info")
@@ -1706,7 +1736,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       Reset()
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
-    
+    FinishThrottleReadyMonitor("购买失败事件")
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
       RefreshAfterPurchaseFailure(candidate.itemID,"商品可能已被抢先买走",true)
@@ -1720,6 +1750,21 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   if searchPollElapsed>=0.20 then
     searchPollElapsed=0
     if ahIsOpen then SyncSearchItem() end
+  end
+  -- 购买报价等待期间每 0.05 秒检查一次；仅状态变化时记录，避免产生大量日志。
+  if state=="BUYING" and throttleReadyStartedAt>0 then
+    throttleReadyPollElapsed=throttleReadyPollElapsed+(elapsed or 0)
+    if throttleReadyPollElapsed>=0.05 then
+      throttleReadyPollElapsed=0
+      local ready=ReadThrottleReady()
+      if ready~=nil and ready~=throttleReadyLast then
+        Say("节流状态诊断｜系统就绪状态变化："..tostring(throttleReadyLast).."→"..tostring(ready)
+          .."｜请求发起后 "..string.format("%.3f",math.max(0,GetTime()-throttleReadyStartedAt)).." 秒。","info")
+        throttleReadyLast=ready
+      end
+    end
+  elseif state~="BUYING" and throttleReadyStartedAt>0 then
+    FinishThrottleReadyMonitor("购买流程结束")
   end
   local f=GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
   local typing=f and f.IsObjectType and f:IsObjectType("EditBox")
@@ -1767,7 +1812,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
     end
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>5 then
-    
+    FinishThrottleReadyMonitor("购买等待超时")
     local failedItemID=candidate and candidate.itemID
     RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。"))
   end
