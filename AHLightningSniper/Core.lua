@@ -77,6 +77,10 @@ local itemKeyTestAwaitingReady, itemKeyTestAwaitingResults = false, false
 local itemKeyTestStartedAt, itemKeyTestItemID = 0, nil
 -- 手动节流测试请求按调用顺序排队；MESSAGE_SENT 无 request ID，只能在隔离测试时按 FIFO 匹配。
 local throttleTestQueue = {}
+-- 自动对照测试：每 0.1 秒交替发送普通搜索与单目标摘要搜索，短时运行后自动停止。
+local autoApiTestActive, autoApiTestElapsed, autoApiTestNextAt = false, 0, 0
+local autoApiTestItemID, autoApiTestItemKey, autoApiTestSorts = nil, nil, nil
+local autoApiTestNextKind, autoApiTestCalls, autoApiTestLogUntil = "SearchQuery", 0, 0
 local lastSearchReadyAtSend = nil
 local pendingStartAnalysis = nil
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
@@ -1163,6 +1167,48 @@ normalSearchTestButton:SetScript("OnClick",function()
     .."｜ItemID="..itemID.."｜调用前Ready="..tostring(before)
     .."｜调用后Ready="..tostring(after).."。","info")
 end)
+
+-- 自动对照测试按钮：每 0.1 秒交替调用两种 API；不启动狙击状态，不触发购买。
+local autoApiTestButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+autoApiTestButton:SetSize(110,25)
+autoApiTestButton:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-252,-118)
+local function StopAutoApiTest(reason)
+  if not autoApiTestActive then return end
+  autoApiTestActive=false
+  autoApiTestLogUntil=GetTime()+5 -- 停止后继续观察已排队请求返回的结果
+  autoApiTestButton:SetText("自动搜索测试")
+  Say("自动搜索测试停止｜本轮调用次数="..autoApiTestCalls.."（两种 API 交替）｜已排队请求仍可能继续发送并返回结果。"..(reason or ""),"info")
+end
+local function StartAutoApiTest()
+  if not ahIsOpen then Say("请先打开拍卖行。","error"); return end
+  local api=C_AuctionHouse
+  if not api or type(api.SendSearchQuery)~="function" or type(api.SearchForItemKeys)~="function" or type(api.MakeItemKey)~="function" then
+    Say("自动搜索测试失败：客户端缺少所需搜索 API。","error"); return
+  end
+  local selected=SelectedItem()
+  local itemID=selected and tonumber(selected.itemID)
+  if not itemID then Say("自动搜索测试失败：请先选中一个狙击目标。","error"); return end
+  local keyOK,itemKey=pcall(api.MakeItemKey,itemID)
+  if not keyOK or type(itemKey)~="table" then Say("自动搜索测试失败：无法创建 ItemKey。","error"); return end
+  local sortEnum=Enum and Enum.AuctionHouseSortOrder
+  if type(sortEnum)~="table" or sortEnum.Price==nil then Say("自动搜索测试失败：缺少价格排序枚举。","error"); return end
+  autoApiTestItemID=itemID
+  autoApiTestItemKey=itemKey
+  autoApiTestSorts={{sortOrder=sortEnum.Price,reverseSort=false}}
+  autoApiTestActive=true
+  autoApiTestElapsed=0
+  autoApiTestNextAt=GetTime()
+  autoApiTestNextKind="SearchQuery"
+  autoApiTestCalls=0
+  autoApiTestLogUntil=GetTime()+7
+  autoApiTestButton:SetText("停止自动测试")
+  Say("自动搜索测试开始｜目标="..tostring(selected.name or ItemName(itemID)).."｜每0.1秒交替调用普通搜索与单目标摘要搜索｜最长2秒，约20次调用｜不购买。","info")
+end
+autoApiTestButton:SetText("自动搜索测试")
+autoApiTestButton:SetScript("OnClick",function()
+  if autoApiTestActive then StopAutoApiTest("用户手动停止。") else StartAutoApiTest() end
+end)
+
 local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
 listArea:SetSize(524,177)
@@ -1660,6 +1706,20 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     return
   end
   if event=="AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+    if autoApiTestLogUntil>GetTime() then
+      local rows=type(C_AuctionHouse.GetBrowseResults)=="function" and C_AuctionHouse.GetBrowseResults() or {}
+      local total=type(rows)=="table" and #rows or 0
+      local found,price,quantity=false,nil,nil
+      for i=1,total do
+        local row=rows[i]
+        local key=type(row)=="table" and row.itemKey or nil
+        if type(key)=="table" and tonumber(key.itemID)==tonumber(autoApiTestItemID) then
+          found=true; price=tonumber(row.minPrice); quantity=tonumber(row.totalQuantity); break
+        end
+      end
+      Say("自动搜索结果｜摘要API｜时间="..string.format("%.3f",GetTime()).."｜找到目标="..tostring(found)
+        .."｜最低价="..tostring(price).."｜总数量="..tostring(quantity).."。","info")
+    end
     if itemKeyTestAwaitingResults then
       local rows=type(C_AuctionHouse.GetBrowseResults)=="function" and C_AuctionHouse.GetBrowseResults() or {}
       local total=type(rows)=="table" and #rows or 0
@@ -1705,6 +1765,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then
     ahIsOpen=false
+    if autoApiTestActive then StopAutoApiTest("拍卖行已关闭。") end
     autoSniping=false; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="AUCTION_HOUSE_AUCTION_CREATED" then
     if pendingFishingPost then
@@ -1736,6 +1797,12 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     end
   elseif event=="COMMODITY_SEARCH_RESULTS_UPDATED" or event=="COMMODITY_SEARCH_RESULTS_RECEIVED" then
     local id=...
+    if autoApiTestLogUntil>GetTime() and tonumber(id)==tonumber(autoApiTestItemID) then
+      local best,why=Cheapest(id,nil)
+      Say("自动搜索结果｜普通搜索API｜时间="..string.format("%.3f",GetTime())
+        .."｜最低价="..tostring(best and best.unitPrice or "无")
+        .."｜最低价数量="..tostring(best and best.quantity or 0).."。","info")
+    end
     if id then currentSearchItemID=tonumber(id) end
     -- 只有本插件当前发起的搜索（WAIT_RESULTS）才处理结果，避免接管其他页面的搜索。
     if id and state=="WAIT_RESULTS" then
@@ -1898,7 +1965,41 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
 end)
 ADDON:SetScript("OnUpdate",function(_,elapsed)
-  if not HasValidLicense() then Bind(false); return end
+  if not HasValidLicense() then
+    if autoApiTestActive then StopAutoApiTest("授权状态不可用。") end
+    Bind(false); return
+  end
+  if autoApiTestActive then
+    local now=GetTime()
+    autoApiTestElapsed=autoApiTestElapsed+(elapsed or 0)
+    if autoApiTestElapsed>=2.0 then
+      StopAutoApiTest("达到2秒测试上限。")
+    elseif now>=autoApiTestNextAt then
+      autoApiTestNextAt=now+0.1
+      autoApiTestCalls=autoApiTestCalls+1
+      local kind=autoApiTestNextKind
+      autoApiTestNextKind=(kind=="SearchQuery") and "ItemKeys" or "SearchQuery"
+      local before=ReadThrottleReady()
+      local record={kind=kind,at=now,itemID=autoApiTestItemID}
+      throttleTestQueue[#throttleTestQueue+1]=record
+      local ok,err
+      if kind=="SearchQuery" then
+        ok,err=pcall(C_AuctionHouse.SendSearchQuery,autoApiTestItemKey,{},false)
+      else
+        ok,err=pcall(C_AuctionHouse.SearchForItemKeys,{autoApiTestItemKey},autoApiTestSorts)
+      end
+      local after=ReadThrottleReady()
+      if not ok then
+        for i=#throttleTestQueue,1,-1 do
+          if throttleTestQueue[i]==record then table.remove(throttleTestQueue,i); break end
+        end
+        Say("自动搜索调用失败｜"..kind.."｜"..tostring(err),"error")
+      elseif autoApiTestCalls==1 or autoApiTestCalls%10==0 then
+        Say("自动搜索调用#" ..autoApiTestCalls.."｜API="..kind.."｜调用时Ready="..tostring(before)
+          .."｜调用后Ready="..tostring(after).."。","info")
+      end
+    end
+  end
   searchPollElapsed=searchPollElapsed+(elapsed or 0)
   if searchPollElapsed>=0.20 then
     searchPollElapsed=0
