@@ -1737,6 +1737,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
     FinishThrottleReadyMonitor("购买失败事件")
+    throttleContext=nil
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
       RefreshAfterPurchaseFailure(candidate.itemID,"商品可能已被抢先买走",true)
@@ -1813,6 +1814,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     end
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>5 then
     FinishThrottleReadyMonitor("购买等待超时")
+    throttleContext=nil
     local failedItemID=candidate and candidate.itemID
     RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。"))
   end
