@@ -658,8 +658,11 @@ local function Buy(selected)
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
   if StopTitleAlert then StopTitleAlert() end
   candidate.buyStartedAt=GetTime()
+  candidate.throttleTrace={requestAt=candidate.buyStartedAt}
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
   if not ok then RefreshAfterPurchaseFailure(failedItemID,autoSniping and "购买请求失败，继续搜索。" or ("发起购买报价失败："..tostring(e))); return end
+  local requestElapsed=math.max(0,GetTime()-candidate.buyStartedAt)
+  Say("购买链路①请求发起｜API 调用已返回，耗时 "..string.format("%.3f",requestElapsed).." 秒。","info")
   if not autoSniping then Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."，正在核对服务器报价。") end
 end
 local function StartBrutePurchase(selected)
@@ -1422,7 +1425,7 @@ Refresh=function()
   activationFrame:Hide()
   if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
-local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
+local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED","AUCTION_HOUSE_THROTTLED_MESSAGE_SENT","AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 local licenseCheckPending = true
 ADDON:SetScript("OnEvent",function(_,event,...)
@@ -1453,6 +1456,25 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   if licenseCheckPending then
     if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
     if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
+    return
+  end
+  if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED" then
+    if state=="BUYING" and candidate and candidate.throttleTrace then
+      local trace=candidate.throttleTrace
+      local now=GetTime()
+      local key,label
+      if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" then
+        key,label="queuedAt","②进入队列"
+      elseif event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
+        key,label="sentAt","③实际发送"
+      else
+        key,label="responseAt","④收到节流响应"
+      end
+      if not trace[key] then
+        trace[key]=now
+        Say("购买链路"..label.."｜请求发起后 "..string.format("%.3f",math.max(0,now-trace.requestAt)).." 秒。","info")
+      end
+    end
     return
   end
   if not HasValidLicense() then
@@ -1586,6 +1608,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"报价无效"); return end
     local quoteAt=GetTime()
     local quoteDelay=math.max(0,quoteAt-(tonumber(candidate.buyStartedAt) or quoteAt))
+    Say("购买链路报价返回｜请求发起→收到报价 "..string.format("%.3f",quoteDelay).." 秒。","info")
     quote={unitPrice=unit,totalPrice=total,responseTime=quoteDelay}
     local old=candidate
     local quoteLimit=old.brute and tonumber(old.cap) or TraditionalQuoteLimit(old.cap,old.tolerancePercent)
