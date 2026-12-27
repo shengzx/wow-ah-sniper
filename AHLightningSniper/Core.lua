@@ -554,11 +554,12 @@ local function SearchAuctionItem(itemID,forSniping)
   end
   -- 恢复传统原生搜索流程：RefreshCommoditySearchResults 在当前无限服客户端
   -- 未能稳定触发本插件等待的结果事件，因此狙击搜索统一使用 SendSearchQuery。
-  throttleContext={kind="搜索",requestAt=GetTime()}
+  local searchRequestAt=GetTime()
+  throttleContext={kind="搜索",requestAt=searchRequestAt}
   Say("节流诊断｜搜索请求发起。","info")
   local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
   if ok then
-    Say("节流诊断｜搜索 API 调用返回｜耗时 "..string.format("%.3f",math.max(0,GetTime()-throttleContext.requestAt)).." 秒。","info")
+    Say("节流诊断｜搜索 API 调用返回｜耗时 "..string.format("%.3f",math.max(0,GetTime()-searchRequestAt)).." 秒。","info")
   else
     Say("节流诊断｜搜索 API 调用异常："..tostring(err),"info")
     throttleContext=nil
