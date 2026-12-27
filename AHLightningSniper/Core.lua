@@ -73,6 +73,8 @@ local throttleLastAction = {kind="未知/外部操作", at=0, sentAt=0, readyAtC
 local lastSearchSentAt, lastSearchRecovery = 0, nil
 local searchAwaitingReady = false
 local browseAwaitingReady, browseStartedAt = false, 0
+local itemKeyTestAwaitingReady, itemKeyTestAwaitingResults = false, false
+local itemKeyTestStartedAt, itemKeyTestItemID = 0, nil
 local lastSearchReadyAtSend = nil
 local pendingStartAnalysis = nil
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
@@ -1068,57 +1070,53 @@ searchPreviewText:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-139)
 searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别|r")
 searchPreviewText:SetTextColor(0.78,0.76,0.70)
 
--- 手动发送一次拍卖行摘要查询：只观察调用前后及恢复时的全局 Ready 状态。
+-- 单目标摘要查询实验：只查询当前选中的商品，不触碰正常狙击搜索流程。
 local browseQueryButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-browseQueryButton:SetSize(100,25)
+browseQueryButton:SetSize(110,25)
 browseQueryButton:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-20,-118)
-browseQueryButton:SetText("摘要测试")
+browseQueryButton:SetText("单目标摘要测试")
 browseQueryButton:SetScript("OnClick",function()
   if not ahIsOpen then Say("请先打开拍卖行。","error"); return end
   local api=C_AuctionHouse
-  if not api or type(api.SendBrowseQuery)~="function" then
-    Say("当前客户端没有 SendBrowseQuery API。","error")
+  if not api or type(api.SearchForItemKeys)~="function" then
+    Say("当前客户端没有 SearchForItemKeys API。","error")
     return
   end
-  local filterEnum=Enum and Enum.AuctionHouseFilter
+  local selected=SelectedItem()
+  local itemID=selected and tonumber(selected.itemID)
+  if not itemID then Say("单目标摘要测试失败：请先选中一个狙击目标。","error"); return end
   local sortEnum=Enum and Enum.AuctionHouseSortOrder
-  if type(filterEnum)~="table" or type(sortEnum)~="table"
-    or sortEnum.Price==nil or sortEnum.Name==nil then
-    Say("摘要测试失败：客户端缺少所需的拍卖行筛选或排序枚举。","error")
+  if type(sortEnum)~="table" or sortEnum.Price==nil then
+    Say("单目标摘要测试失败：客户端缺少价格排序枚举。","error")
     return
   end
-  local filters={}
-  for name,value in pairs(filterEnum) do
-    if type(name)=="string" and name:find("Quality",1,true) and value~=nil then
-      filters[#filters+1]=value
-    end
+  local key
+  if type(api.MakeItemKey)=="function" then
+    local keyOK,value=pcall(api.MakeItemKey,itemID)
+    if keyOK then key=value end
   end
-  if #filters==0 then
-    Say("摘要测试失败：没有可用的品质筛选项。","error")
+  if type(key)~="table" then
+    Say("单目标摘要测试失败：无法创建 ItemKey。","error")
     return
   end
-  local query={
-    searchString="",
-    sorts={
-      {sortOrder=sortEnum.Price,reverseSort=false},
-      {sortOrder=sortEnum.Name,reverseSort=false},
-    },
-    filters=filters,
-  }
+  local sorts={{sortOrder=sortEnum.Price,reverseSort=false}}
   local before=ReadThrottleReady()
-  MarkThrottleAction("Browse")
-  local calledAt=GetTime()
-  browseStartedAt=calledAt
-  local ok,err=pcall(api.SendBrowseQuery,query)
+  MarkThrottleAction("ItemKeys")
+  itemKeyTestStartedAt=GetTime()
+  itemKeyTestItemID=itemID
+  itemKeyTestAwaitingResults=true
+  local ok,err=pcall(api.SearchForItemKeys,{key},sorts)
   local after=ReadThrottleReady()
-  browseAwaitingReady=ok and after==false
+  itemKeyTestAwaitingReady=ok and after==false
   if not ok then
-    browseAwaitingReady=false
-    Say("摘要调用失败："..tostring(err),"error")
+    itemKeyTestAwaitingReady=false
+    itemKeyTestAwaitingResults=false
+    Say("单目标摘要调用失败："..tostring(err),"error")
     return
   end
-  Say("摘要测试｜调用前Ready="..tostring(before)
-    .."｜调用后Ready="..tostring(after).."｜品质筛选数="..#filters.."。","info")
+  Say("单目标摘要测试｜目标="..tostring(selected.name or ItemName(itemID))
+    .."｜ItemID="..itemID.."｜传入ItemKey数量=1"
+    .."｜调用前Ready="..tostring(before).."｜调用后Ready="..tostring(after).."。","info")
 end)
 local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
@@ -1518,7 +1516,7 @@ Refresh=function()
   activationFrame:Hide()
   if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
-local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED","AUCTION_HOUSE_THROTTLED_MESSAGE_SENT","AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED","AUCTION_HOUSE_THROTTLED_SYSTEM_READY"}
+local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED","AUCTION_HOUSE_THROTTLED_MESSAGE_SENT","AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED","AUCTION_HOUSE_THROTTLED_SYSTEM_READY","AUCTION_HOUSE_BROWSE_RESULTS_ADDED","AUCTION_HOUSE_BROWSE_RESULTS_UPDATED","AUCTION_HOUSE_BROWSE_FAILURE"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 local licenseCheckPending = true
 ADDON:SetScript("OnEvent",function(_,event,...)
@@ -1561,6 +1559,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       Say("摘要测试｜Ready恢复=true｜调用后耗时="..string.format("%.3f",math.max(0,now-browseStartedAt)).."秒。","info")
       browseAwaitingReady=false
     end
+    if itemKeyTestAwaitingReady then
+      Say("单目标摘要测试｜Ready恢复=true｜调用后耗时="..string.format("%.3f",math.max(0,now-itemKeyTestStartedAt)).."秒。","info")
+      itemKeyTestAwaitingReady=false
+    end
     return
   end
   if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED"
@@ -1580,6 +1582,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         local delay=math.max(0,now-(action.at or now))
         Say("摘要测试｜Browse实际发送｜调用后延迟="..string.format("%.3f",delay)
           .."秒｜发送后Ready="..tostring(ReadThrottleReady()).."。","info")
+      elseif action.kind=="ItemKeys" then
+        local delay=math.max(0,now-(action.at or now))
+        Say("单目标摘要测试｜SearchForItemKeys实际发送｜调用后延迟="..string.format("%.3f",delay)
+          .."秒｜发送后Ready="..tostring(ReadThrottleReady()).."。","info")
       elseif action.kind=="Start" and pendingStartAnalysis then
         local p=pendingStartAnalysis
         local actualReady=ReadThrottleReady()
@@ -1596,6 +1602,34 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           .."｜Search→Start调用="..searchToStart.."｜Start调用→实际发送="..startToActual.."。","info")
         pendingStartAnalysis=nil
       end
+    end
+    return
+  end
+  if event=="AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event=="AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+    if itemKeyTestAwaitingResults then
+      local rows=type(C_AuctionHouse.GetBrowseResults)=="function" and C_AuctionHouse.GetBrowseResults() or {}
+      local total=type(rows)=="table" and #rows or 0
+      local found,price,quantity=false,nil,nil
+      for i=1,total do
+        local row=rows[i]
+        local key=type(row)=="table" and row.itemKey or nil
+        if type(key)=="table" and tonumber(key.itemID)==tonumber(itemKeyTestItemID) then
+          found=true
+          price=tonumber(row.minPrice)
+          quantity=tonumber(row.totalQuantity)
+          break
+        end
+      end
+      Say("单目标摘要结果｜目标ItemID="..tostring(itemKeyTestItemID)
+        .."｜摘要总条目="..total.."｜找到目标="..tostring(found)
+        .."｜最低价="..tostring(price).."｜总数量="..tostring(quantity).."。","info")
+      itemKeyTestAwaitingResults=false
+    end
+    return
+  elseif event=="AUCTION_HOUSE_BROWSE_FAILURE" then
+    if itemKeyTestAwaitingResults then
+      Say("单目标摘要测试｜服务器返回Browse失败。","error")
+      itemKeyTestAwaitingResults=false
     end
     return
   end
