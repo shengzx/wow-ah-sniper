@@ -697,7 +697,7 @@ local function Buy(selected)
   if StopTitleAlert then StopTitleAlert() end
   candidate.buyStartedAt=GetTime()
   candidate.throttleTrace={requestAt=candidate.buyStartedAt}
-  throttleContext={kind="购买",requestAt=candidate.buyStartedAt}
+  throttleContext={kind="Start",requestAt=candidate.buyStartedAt}
   BeginThrottleReadyMonitor("购买",candidate.buyStartedAt)
   Say("节流诊断｜购买请求发起。","info")
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
@@ -735,7 +735,7 @@ local function StartBrutePurchase(selected)
     
   if StopTitleAlert then StopTitleAlert() end
   candidate.buyStartedAt=GetTime()
-  throttleContext={kind="暴力购买",requestAt=candidate.buyStartedAt}
+  throttleContext={kind="Start",requestAt=candidate.buyStartedAt}
   BeginThrottleReadyMonitor("暴力购买",candidate.buyStartedAt)
   Say("节流诊断｜暴力购买请求发起。","info")
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
@@ -1512,27 +1512,12 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED" then
     -- 搜索过程不输出全局节流日志；仅在购买上下文中记录，避免聊天框刷屏。
-    if throttleContext and (throttleContext.kind=="购买" or throttleContext.kind=="暴力购买") then
+    if throttleContext and (throttleContext.kind=="Start" or throttleContext.kind=="Confirm") then
       local now=GetTime()
       local label=event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" and "进入队列"
         or (event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" and "实际发送" or "收到节流响应")
       Say("全局节流｜"..label.."｜当前关联操作："..throttleContext.kind
         .."｜距最近请求 "..string.format("%.3f",math.max(0,now-throttleContext.requestAt)).." 秒。","info")
-      if state=="BUYING" and candidate and candidate.throttleTrace then
-        local trace=candidate.throttleTrace
-        local key,oldLabel
-        if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED" then
-          key,oldLabel="queuedAt","②进入队列"
-        elseif event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
-          key,oldLabel="sentAt","③实际发送"
-        else
-          key,oldLabel="responseAt","④收到节流响应"
-        end
-        if not trace[key] then
-          trace[key]=now
-          Say("购买链路"..oldLabel.."｜请求发起后 "..string.format("%.3f",math.max(0,now-trace.requestAt)).." 秒。","info")
-        end
-      end
     end
     return
   end
@@ -1661,7 +1646,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
     FinishThrottleReadyMonitor("收到报价")
-    if throttleContext and (throttleContext.kind=="购买" or throttleContext.kind=="暴力购买") then
+    if throttleContext and (throttleContext.kind=="Start" or throttleContext.kind=="Confirm") then
       local now=GetTime()
       Say("节流诊断｜购买报价事件返回｜请求发起后 "..string.format("%.3f",math.max(0,now-throttleContext.requestAt)).." 秒。","info")
       throttleContext=nil
@@ -1702,8 +1687,14 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     end
     state,stateStarted="CONFIRMING",GetTime()
     local failedItemID=candidate.itemID
+    local confirmStartedAt=GetTime()
+    candidate.confirmStartedAt=confirmStartedAt
+    throttleContext={kind="Confirm",requestAt=confirmStartedAt}
+    Say("购买阶段计时｜报价返回→Confirm 调用 "..string.format("%.3f",math.max(0,confirmStartedAt-quoteAt)).." 秒。","info")
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
-    if not ok then RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
+    local confirmCallReturnedAt=GetTime()
+    Say("Confirm 阶段计时｜API 调用返回耗时 "..string.format("%.3f",math.max(0,confirmCallReturnedAt-confirmStartedAt)).." 秒。","info")
+    if not ok then throttleContext=nil; RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     FinishThrottleReadyMonitor("报价不可用")
@@ -1722,6 +1713,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
       Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
+      throttleContext=nil
       purchaseSearchPaused=false
       Reset()
     end
@@ -1732,6 +1724,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
       Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
+      throttleContext=nil
       purchaseSearchPaused=false
       Reset()
     end
