@@ -654,10 +654,10 @@ local function Buy(selected)
   local requestDelay=math.max(0,requestAt-foundAt)
   purchaseSearchPaused=true
   state,stateStarted="BUYING",requestAt
-  candidate.buyStartedAt=requestAt
   local failedItemID=candidate.itemID
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
   if StopTitleAlert then StopTitleAlert() end
+  candidate.buyStartedAt=GetTime()
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
   if not ok then RefreshAfterPurchaseFailure(failedItemID,autoSniping and "购买请求失败，继续搜索。" or ("发起购买报价失败："..tostring(e))); return end
   if not autoSniping then Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."，正在核对服务器报价。") end
