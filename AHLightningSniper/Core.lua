@@ -574,6 +574,7 @@ local function SearchAuctionHouseUI(itemID,itemName)
   return false
 end
 local TryAutoSearch
+local StopAutoSniping
 local function SearchAuctionItem(itemID,forSniping)
   if purchaseSearchPaused then return false end
   local api=C_AuctionHouse
@@ -1339,12 +1340,12 @@ saveItem:SetScript("OnClick",function()
   RefreshList(); Say("已更新 "..tostring(item.name).." 的最高单价："..Money(PriceCap(item)))
 end)
 
--- 自动搜索模式：插件持续搜索；发现低于最高限价的商品后等待用户右键发起购买。
+-- 自动狙击模式：只在客户端 Ready 恢复事件后搜索，发现符合条件的低价后立即发起 Start。
 local function UpdateAutoControls()
   if autoButton then autoButton:SetText(autoSniping and "停止自动搜索" or "自动搜索") end
   if intervalButton then intervalButton:SetText(string.format("间隔：%.1f秒",autoInterval)) end
 end
-local function StopAutoSniping(message)
+StopAutoSniping=function(message)
   autoSniping=false
   if state=="WAIT_RESULTS" or state=="READY" then Reset() end
   UpdateAutoControls()
