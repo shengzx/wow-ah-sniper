@@ -50,7 +50,7 @@ local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 10
 if autoHarvestNumerator<1 or autoHarvestNumerator>4 or autoHarvestNumerator%1~=0 then autoHarvestNumerator=2 end
 if autoTolerancePercent~=1 and autoTolerancePercent~=5 and autoTolerancePercent~=10 and autoTolerancePercent~=15 and autoTolerancePercent~=20 then autoTolerancePercent=10 end
 if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity~=20 and bruteQuantity~=50 and bruteQuantity~=100 and bruteQuantity~=200 then bruteQuantity=3 end
-if autoInterval~=0.3 and autoInterval~=0.5 and autoInterval~=1.0 then autoInterval=1.0 end
+if autoInterval~=0.1 and autoInterval~=0.3 and autoInterval~=0.5 and autoInterval~=1.0 then autoInterval=1.0 end
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
 local autoButton, intervalButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButton, bruteQuantityButtons
 local harvestRatioButton, toleranceButton, fishingModeButton
@@ -1215,9 +1215,10 @@ intervalButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 intervalButton:SetSize(105,27)
 intervalButton:SetPoint("LEFT",saveItem,"RIGHT",12,0)
 intervalButton:SetScript("OnClick",function()
-  if autoInterval==0.3 then autoInterval=0.5
+  if autoInterval==0.1 then autoInterval=0.3
+  elseif autoInterval==0.3 then autoInterval=0.5
   elseif autoInterval==0.5 then autoInterval=1.0
-  else autoInterval=0.3 end
+  else autoInterval=0.1 end
   DB.autoInterval=autoInterval
   SaveDB()
   UpdateAutoControls()
@@ -1427,7 +1428,7 @@ LoadDB=function(showMessage)
   UpdateBruteControls()
   Bind(ahIsOpen)
   local savedInterval=tonumber(DB.autoInterval)
-  if savedInterval==0.3 or savedInterval==0.5 or savedInterval==1.0 then autoInterval=savedInterval end
+  if savedInterval==0.1 or savedInterval==0.3 or savedInterval==0.5 or savedInterval==1.0 then autoInterval=savedInterval end
   if minQuantityCheckbox then minQuantityCheckbox:SetChecked(DB.autoMinQuantity2) end
   local selected=SelectedItem()
   if selected then
