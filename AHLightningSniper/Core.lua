@@ -1069,6 +1069,33 @@ searchPreviewText=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 searchPreviewText:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-139)
 searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别|r")
 searchPreviewText:SetTextColor(0.78,0.76,0.70)
+
+-- 手动刷新指定商品：仅用于测试 RefreshCommoditySearchResults 对全局 Ready 状态的影响。
+local refreshCommodityButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+refreshCommodityButton:SetSize(100,25)
+refreshCommodityButton:SetPoint("TOPRIGHT",panel,"TOPRIGHT",-20,-118)
+refreshCommodityButton:SetText("刷新商品")
+refreshCommodityButton:SetScript("OnClick",function()
+  if not ahIsOpen then Say("请先打开拍卖行。","error"); return end
+  local selected=SelectedItem()
+  if not selected then Say("请先在狙击清单中选中一个商品。","error"); return end
+  local api=C_AuctionHouse
+  if not api or type(api.RefreshCommoditySearchResults)~="function" then
+    Say("当前客户端没有 RefreshCommoditySearchResults API。","error")
+    return
+  end
+  local before=ReadThrottleReady()
+  MarkThrottleAction("Refresh")
+  local calledAt=GetTime()
+  local ok,err=pcall(api.RefreshCommoditySearchResults,tonumber(selected.itemID))
+  local after=ReadThrottleReady()
+  if not ok then
+    Say("刷新调用失败："..tostring(err),"error")
+    return
+  end
+  Say("刷新测试｜商品="..tostring(selected.name or ItemName(selected.itemID))
+    .."｜调用前Ready="..tostring(before).."｜调用后Ready="..tostring(after).."。","info")
+end)
 local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
 listArea:SetSize(524,177)
@@ -1525,6 +1552,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         lastSearchSentAt=now
         lastSearchRecovery=nil
         searchAwaitingReady=true
+      elseif action.kind=="Refresh" then
+        local delay=math.max(0,now-(action.at or now))
+        Say("刷新测试｜Refresh实际发送｜调用后延迟="..string.format("%.3f",delay)
+          .."秒｜发送后Ready="..tostring(ReadThrottleReady()).."。","info")
       elseif action.kind=="Start" then
         local delay=math.max(0,now-(action.at or now))
         local sinceSearch=startLastSearchSentAt>0 and string.format("%.3f",math.max(0,(action.at or now)-startLastSearchSentAt)).."秒" or "N/A"
