@@ -632,8 +632,7 @@ local function PurchaseTimingText(c,finishedAt)
 end
 
 -- 只有客户端明确返回购买失败时才执行清理；报价超限等其他流程不清理。
-local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
-  itemID=tonumber(itemID)
+local function RefreshAfterPurchaseFailure(message,shouldCleanup)
   local wasBrute=candidate and candidate.brute==true
   local timing=candidate and PurchaseTimingText(candidate,GetTime()) or nil
   if shouldCleanup then
@@ -667,9 +666,6 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
     if message then Say(message,"error") end
   else
     Reset(message,"error")
-    if ahIsOpen and itemID then
-      if autoSniping then TryAutoSearch() else SearchAuctionItem(itemID,true) end
-    end
   end
 end
 local function Buy(selected)
@@ -704,7 +700,6 @@ local function Buy(selected)
   local requestAt=GetTime()
   purchaseSearchPaused=true
   state,stateStarted="BUYING",requestAt
-  local failedItemID=candidate.itemID
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
   if StopTitleAlert then StopTitleAlert() end
   candidate.rightClickAt=requestAt
@@ -724,7 +719,7 @@ local function Buy(selected)
     if autoSniping then
       StopAutoSniping("自动购买请求调用失败，已停止自动狙击："..tostring(e))
     else
-      RefreshAfterPurchaseFailure(failedItemID,"发起购买报价失败："..tostring(e))
+      RefreshAfterPurchaseFailure("发起购买报价失败："..tostring(e))
     end
     return
   end
@@ -757,7 +752,7 @@ local function StartBrutePurchase(selected)
   candidate.buyStartedAt=GetTime()
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
-    RefreshAfterPurchaseFailure(candidate.itemID,"请求失败")
+    RefreshAfterPurchaseFailure("请求失败")
     return
   end
 end
@@ -1692,7 +1687,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
-    if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"报价无效"); return end
+    if not unit or not total then RefreshAfterPurchaseFailure("报价无效"); return end
     local quoteAt=GetTime()
     candidate.quoteAt=quoteAt
     local quoteDelay=math.max(0,quoteAt-(tonumber(candidate.buyStartedAt) or quoteAt))
@@ -1713,20 +1708,19 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消。\n"..PurchaseTimingText(old,quoteAt)
         end
       end
-      RefreshAfterPurchaseFailure(old.itemID,msg,false)
+      RefreshAfterPurchaseFailure(msg,false)
       return
     end
     state,stateStarted="CONFIRMING",GetTime()
-    local failedItemID=candidate.itemID
-    candidate.confirmCallAt=GetTime()
+      candidate.confirmCallAt=GetTime()
     candidate.confirmSentAt=nil
     if autoCycleCooldownActive then Reset(); return end
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
-    if not ok then RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
+    if not ok then RefreshAfterPurchaseFailure(candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if state=="BUYING" and candidate then
-      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废。" ))
+      RefreshAfterPurchaseFailure(candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废。" ))
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
     -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
@@ -1758,7 +1752,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
       local timing=PurchaseTimingText(candidate,GetTime())
-      RefreshAfterPurchaseFailure(candidate.itemID,"商品可能已被抢先买走\n"..timing,true)
+      RefreshAfterPurchaseFailure("商品可能已被抢先买走\n"..timing,true)
     end
   end
 end)
@@ -1849,8 +1843,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       Reset("低价结果已过期（超过 1.5 秒），请等待自动搜索或重新投饵。","error")
     end
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>5 then
-    local failedItemID=candidate and candidate.itemID
-    RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废。" ))
+    RefreshAfterPurchaseFailure(candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废。" ))
   end
 end)
 SLASH_AHLS1="/ahsniper"
