@@ -41,6 +41,9 @@ local fishingSearchPaused=false
 local purchaseSearchPaused=false
 -- 购买失败后的统一清理等待；等待期内禁止搜索和购买。
 local cleanupUntil=0
+-- 任意搜索请求成功发出后，0.3 秒内禁止再次发起搜索。
+local lastSearchSentAt=0
+local SEARCH_INTERVAL=0.3
 local cleanupItemID=nil
 local cleanupWasBrute=false
 local CLEANUP_DELAY=0.8
@@ -542,6 +545,8 @@ local TryAutoSearch
 local StopAutoSniping
 local function SearchAuctionItem(itemID,forSniping)
   if purchaseSearchPaused then return false end
+  local now=GetTime()
+  if lastSearchSentAt>0 and now-lastSearchSentAt<SEARCH_INTERVAL then return false end
   local api=C_AuctionHouse
   if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
     Say("当前客户端没有可用的原生拍卖行搜索 API。"); return false
@@ -569,6 +574,7 @@ local function SearchAuctionItem(itemID,forSniping)
     end
     return false
   end
+  lastSearchSentAt=GetTime()
   return true
 end
 -- 自动狙击只在客户端 Ready 事件后搜索；若事件已在结果返回前到达，则结果处理时补一次状态检查。
