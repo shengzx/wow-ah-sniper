@@ -114,6 +114,34 @@ local function ReadThrottleReady()
   return ready==true
 end
 
+-- 节流诊断：记录 Ready 状态变化，以及暴雪节流队列的关键事件。
+local lastThrottleReady=nil
+local lastThrottleReadyAt=nil
+local function SampleThrottleReady(source)
+  local ready=ReadThrottleReady()
+  if ready~=nil and ready~=lastThrottleReady then
+    local now=GetTime()
+    local gap=lastThrottleReadyAt and string.format("%.3f",now-lastThrottleReadyAt).."秒" or "首次"
+    Say("节流 Ready变化｜"..tostring(lastThrottleReady).."→"..tostring(ready)
+      .."｜采样来源="..tostring(source).."｜间隔="..gap
+      .."｜运行时刻="..string.format("%.3f",now))
+    lastThrottleReady=ready
+    lastThrottleReadyAt=now
+  end
+  return ready
+end
+local function LogThrottleEvent(eventName)
+  local now=GetTime()
+  local elapsed=(autoSniping and autoSnipingStartedAt>0)
+    and string.format("%.2f",math.max(0,now-autoSnipingStartedAt)).."秒"
+    or "自动搜索未运行"
+  local ready=ReadThrottleReady()
+  Say("节流事件｜"..eventName.."｜Ready="..tostring(ready)
+    .."｜自动搜索启动后="..elapsed
+    .."｜运行时刻="..string.format("%.3f",now))
+  SampleThrottleReady(eventName)
+end
+
 
 -- 授权系统：第二批激活码统一自生成起 7 天内可使用；成功激活后账号级长期保存。
 local LICENSE_EXPIRES_AT = 1798575126 -- 2026-12-29 20:12:06 UTC（第二批生成时间 + 7 天）
@@ -591,7 +619,7 @@ end
 TryAutoSearch=function()
   if not autoSniping or not ahIsOpen or fishingSearchPaused or purchaseSearchPaused
     or state~="IDLE" then return false end
-  if ReadThrottleReady()~=true then return false end
+  if SampleThrottleReady("自动搜索检查")~=true then return false end
   local selected=SelectedItem()
   if not selected then
     StopAutoSniping("自动搜索已停止：当前没有选中的目标。")
@@ -1480,7 +1508,7 @@ Refresh=function()
   activationFrame:Hide()
   if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
-local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_SYSTEM_READY","AUCTION_HOUSE_THROTTLED_MESSAGE_SENT"}
+local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_SYSTEM_READY","AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED","AUCTION_HOUSE_THROTTLED_MESSAGE_SENT","AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED","AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED"}
 for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
 local licenseCheckPending = true
 ADDON:SetScript("OnEvent",function(_,event,...)
@@ -1518,6 +1546,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     return
   end
   if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
+    LogThrottleEvent(event)
     local sentAt=GetTime()
     if state=="BUYING" and candidate and not candidate.startSentAt then
       candidate.startSentAt=sentAt
@@ -1529,7 +1558,14 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     return
   end
   if event=="AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
+    LogThrottleEvent(event)
     if autoSniping then TryAutoSearch() end
+    return
+  end
+  if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED"
+    or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED"
+    or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" then
+    LogThrottleEvent(event)
     return
   end
   if not HasValidLicense() then
