@@ -534,7 +534,6 @@ local function SearchAuctionHouseUI(itemID,itemName)
     local ok,err=pcall(bar.StartSearch,bar)
     if not ok then Say("SearchBar:StartSearch 调用失败："..tostring(err)); return false end
     return true
-    return true
   end
   -- 最后尝试真实搜索按钮的 OnClick，而不是只改变输入框内容。
   local buttons={
