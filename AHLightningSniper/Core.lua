@@ -1782,8 +1782,6 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       autoCycleCooldownDisplay=-1
       if autoSniping and ahIsOpen then
         autoSnipingStartedAt=now
-        purchaseSearchPaused=false
-        state="IDLE"
         Say("230秒CD结束，自动搜索恢复；新一轮600秒计时开始。","success")
         UpdateAutoControls()
         TryAutoSearch()
