@@ -52,7 +52,6 @@ local cleanupUntil=0
 -- 任意搜索请求成功发出后，0.3 秒内禁止再次发起搜索。
 local lastSearchSentAt=0
 local SEARCH_INTERVAL=0.3
-local cleanupItemID=nil
 local cleanupWasBrute=false
 local CLEANUP_DELAY=0.8
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
@@ -638,7 +637,6 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
   local wasBrute=candidate and candidate.brute==true
   local timing=candidate and PurchaseTimingText(candidate,GetTime()) or nil
   if shouldCleanup then
-    cleanupItemID=itemID or (candidate and candidate.itemID)
     cleanupWasBrute=wasBrute
     state="CLEANING"
     stateStarted=GetTime()
@@ -674,15 +672,11 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
     end
   end
 end
-local function StartSearch(selected)
-  if not selected then return end
-  SearchAuctionItem(selected.itemID,true)
-end
 local function Buy(selected)
   if autoCycleCooldownActive then return end
   if not selected then Reset("当前没有选中的狙击目标。","error"); return end
   if not candidate or state~="READY" then
-    Reset("当前没有可用的低价候选，请重新搜索。","error")
+    Reset("当前没有可用的低价候选，请等待自动搜索或重新投饵。","error")
     return
   end
   if tonumber(candidate.itemID)~=tonumber(selected.itemID)
@@ -697,14 +691,14 @@ local function Buy(selected)
     if autoSniping then
       Reset()
     else
-      Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
+      Reset("低价结果已过期（超过 1.5 秒），请等待自动搜索或重新投饵。","error")
     end
     return
   end
   local cap=PriceCap(selected)
   if cap<=0 then Reset("请先为当前清单物品设置大于 0 的最高单价。","error"); return end
   if cap~=tonumber(candidate.cap) or tonumber(candidate.listedUnitPrice)>=cap then
-    Reset("最高限价已变化或候选价格不再符合条件，请重新搜索。","error")
+    Reset("最高限价已变化或候选价格不再符合条件，请等待自动搜索或重新投饵。","error")
     return
   end
   local requestAt=GetTime()
@@ -774,7 +768,7 @@ local function Hotkey()
   local selected=SelectedItem()
   if not selected then Say("狙击清单没有选中目标，右键不会执行搜索或购买。"); return end
   if state=="IDLE" then
-    if bruteMode then StartBrutePurchase(selected) else StartSearch(selected) end
+    Say("当前没有可购买的低价候选；请等待自动搜索或钓鱼搜索结果。")
   elseif state=="WAIT_RESULTS" then Say("搜索结果尚未返回，请稍候。")
   elseif state=="READY" then Buy(selected)
   elseif state=="BUYING" or state=="CONFIRMING" then
@@ -1661,9 +1655,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         else
           local reason
           if best then
-            reason="最低单价 "..Money(best.unitPrice).." 不低于最高限价 "..Money(cap).."；没有符合条件的低价商品，下一次右键继续搜索。"
+            reason="最低单价 "..Money(best.unitPrice).." 不低于最高限价 "..Money(cap).."；本次没有发现符合条件的低价商品。"
           else
-            reason=(why or "没有有效挂单").."；没有符合条件的低价商品，下一次右键继续搜索。"
+            reason=(why or "没有有效挂单").."；本次没有发现符合条件的低价商品。"
           end
           -- 数量限制开启时，若全局最低价是数量不足 2 个的低价挂单，
           -- 不创建购买候选，但保留绿色标题提醒，明确提示本次不会购买。
@@ -1716,7 +1710,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         if autoSniping then
           msg="报价失败：服务器 "..Money(unit).."/个；搜索 "..string.format("%.2f",searchDelay).." 秒，Start→报价 "..string.format("%.2f",quoteDelay).." 秒。已取消，继续搜索。\n"..PurchaseTimingText(old,quoteAt)
         else
-          msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消并立即重搜。\n"..PurchaseTimingText(old,quoteAt)
+          msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消。\n"..PurchaseTimingText(old,quoteAt)
         end
       end
       RefreshAfterPurchaseFailure(old.itemID,msg,false)
@@ -1732,7 +1726,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if state=="BUYING" and candidate then
-      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废并刷新。"))
+      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废。" ))
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
     -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
@@ -1823,14 +1817,11 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     cleanupUntil=0
     purchaseSearchPaused=false
     stateStarted=0
-    local itemID=cleanupItemID
-    cleanupItemID=nil
     if cleanupWasBrute then
       state="BRUTE_READY"
     else
       state="IDLE"
-      if autoSniping then TryAutoSearch()
-      elseif ahIsOpen and itemID then SearchAuctionItem(itemID,true) end
+      if autoSniping then TryAutoSearch() end
     end
     cleanupWasBrute=false
   end
@@ -1847,7 +1838,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       Reset()
       TryAutoSearch()
     else
-      Reset("搜索超时，本轮作废，请重新搜索。","error")
+      Reset("搜索超时，本轮作废；可等待自动搜索或重新投饵。","error")
     end
   elseif state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
     -- 候选过期后清除本地缓存；自动搜索模式立即尝试下一轮，仍受 Ready gate 约束。
@@ -1855,11 +1846,11 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       Reset()
       TryAutoSearch()
     else
-      Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
+      Reset("低价结果已过期（超过 1.5 秒），请等待自动搜索或重新投饵。","error")
     end
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>5 then
     local failedItemID=candidate and candidate.itemID
-    RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。"))
+    RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废。" ))
   end
 end)
 SLASH_AHLS1="/ahsniper"
