@@ -634,7 +634,7 @@ local function PurchaseTimingText(c,finishedAt)
   end
   local sessionInfo=""
   if tonumber(c.autoPurchaseCount) then
-    sessionInfo="自动购买第 "..tostring(c.autoPurchaseCount).." 次｜自动搜索启动后 "..string.format("%.2f",tonumber(c.autoSearchElapsed) or 0).." 秒｜"
+    sessionInfo="自动购买第 "..tostring(c.autoPurchaseCount).." 次｜"
   end
   return sessionInfo.."计时｜搜索→发现 "..show(d1)
     .."｜发现→右击 "..show(d2)
