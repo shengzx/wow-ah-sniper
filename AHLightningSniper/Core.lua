@@ -44,10 +44,14 @@ local cleanupUntil=0
 -- 任意搜索请求成功发出后，0.3 秒内禁止再次发起搜索。
 local lastSearchSentAt=0
 local SEARCH_INTERVAL=0.3
--- Start→实际发送达到 0.97 秒时，暂停插件发起新的拍卖行请求 5 秒。
-local REQUEST_DELAY_THRESHOLD=0.97
-local REQUEST_COOLDOWN=5
-local requestCooldownUntil=0
+-- 每运行 60 秒，暂停插件发起新的操作 10 秒；拍卖行关闭时不累计。
+local ACTION_RUN_DURATION=60
+local ACTION_PAUSE_DURATION=10
+local actionCycleStartedAt=0
+local actionPauseUntil=0
+local function IsActionPaused()
+  return actionPauseUntil>0 and GetTime()<actionPauseUntil
+end
 local cleanupItemID=nil
 local cleanupWasBrute=false
 local CLEANUP_DELAY=0.8
@@ -548,7 +552,7 @@ end
 local TryAutoSearch
 local StopAutoSniping
 local function SearchAuctionItem(itemID,forSniping)
-  if purchaseSearchPaused or GetTime()<requestCooldownUntil then return false end
+  if purchaseSearchPaused or IsActionPaused() then return false end
   local now=GetTime()
   if lastSearchSentAt>0 and now-lastSearchSentAt<SEARCH_INTERVAL then return false end
   local api=C_AuctionHouse
@@ -584,7 +588,7 @@ end
 -- 自动狙击只在客户端 Ready 事件后搜索；若事件已在结果返回前到达，则结果处理时补一次状态检查。
 TryAutoSearch=function()
   if not autoSniping or not ahIsOpen or fishingSearchPaused or purchaseSearchPaused
-    or GetTime()<requestCooldownUntil or state~="IDLE" then return false end
+    or IsActionPaused() or state~="IDLE" then return false end
   if ReadThrottleReady()~=true then return false end
   local selected=SelectedItem()
   if not selected then
@@ -667,8 +671,8 @@ local function StartSearch(selected)
   SearchAuctionItem(selected.itemID,true)
 end
 local function Buy(selected)
-  if GetTime()<requestCooldownUntil then
-    Say("请求冷却中，暂不发起新的购买请求。","error")
+  if IsActionPaused() then
+    Say("插件正在进行 10 秒定时休息，暂不接受新的购买操作。","error")
     return
   end
   if not selected then Reset("当前没有选中的狙击目标。","error"); return end
@@ -723,8 +727,8 @@ local function Buy(selected)
   if not autoSniping then Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."，正在核对服务器报价。") end
 end
 local function StartBrutePurchase(selected)
-  if GetTime()<requestCooldownUntil then
-    Say("请求冷却中，暂不发起新的购买请求。","error")
+  if IsActionPaused() then
+    Say("插件正在进行 10 秒定时休息，暂不接受新的暴力购买操作。","error")
     return
   end
   if state=="CLEANING" then Say("清理尚未结束，暂不接受下一轮购买。","error"); return end
@@ -806,8 +810,8 @@ end
 
 local function StartFishingPost()
   if not fishingMode or not ahIsOpen or not HasValidLicense() then return end
-  if GetTime()<requestCooldownUntil then
-    Say("请求冷却中，暂不发起放饵请求。","error")
+  if IsActionPaused() then
+    Say("插件正在进行 10 秒定时休息，暂不接受新的放饵操作。","error")
     return
   end
   if pendingFishingPost or fishingSearchPaused then return end
@@ -1503,20 +1507,22 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   -- 启动授权检查尚未完成时，不让拍卖行事件触发旧的即时授权判断。
   if licenseCheckPending then
-    if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
-    if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
+    if event=="AUCTION_HOUSE_SHOW" then
+      ahIsOpen=true
+      actionCycleStartedAt=GetTime()
+      actionPauseUntil=0
+    end
+    if event=="AUCTION_HOUSE_CLOSED" then
+      ahIsOpen=false
+      actionCycleStartedAt=0
+      actionPauseUntil=0
+    end
     return
   end
   if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
     local sentAt=GetTime()
     if state=="BUYING" and candidate and not candidate.startSentAt then
       candidate.startSentAt=sentAt
-      local startAt=tonumber(candidate.startCallAt) or tonumber(candidate.buyStartedAt)
-      local delay=startAt and math.max(0,sentAt-startAt) or 0
-      if delay>=REQUEST_DELAY_THRESHOLD then
-        requestCooldownUntil=math.max(requestCooldownUntil,sentAt+REQUEST_COOLDOWN)
-        Say("检测到 Start 请求延迟 "..string.format("%.2f",delay).." 秒；暂停发起新请求 "..REQUEST_COOLDOWN.." 秒。","error")
-      end
     elseif state=="CONFIRMING" and candidate and not candidate.confirmSentAt then
       candidate.confirmSentAt=sentAt
     end
@@ -1536,9 +1542,13 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   if event=="AUCTION_HOUSE_SHOW" then
     ahIsOpen=true
+    actionCycleStartedAt=GetTime()
+    actionPauseUntil=0
     LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then
     ahIsOpen=false
+    actionCycleStartedAt=0
+    actionPauseUntil=0
     autoSniping=false; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="AUCTION_HOUSE_AUCTION_CREATED" then
     if pendingFishingPost then
@@ -1734,10 +1744,19 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     Bind(false); return
   end
   searchPollElapsed=searchPollElapsed+(elapsed or 0)
-  if requestCooldownUntil>0 and GetTime()>=requestCooldownUntil then
-    requestCooldownUntil=0
-    Say("请求冷却结束，恢复正常请求。")
-    if autoSniping and ahIsOpen and state=="IDLE" then TryAutoSearch() end
+  local now=GetTime()
+  if ahIsOpen then
+    if actionPauseUntil>0 then
+      if now>=actionPauseUntil then
+        actionPauseUntil=0
+        actionCycleStartedAt=now
+        Say("10 秒定时休息结束，恢复插件操作。")
+        if autoSniping and state=="IDLE" then TryAutoSearch() end
+      end
+    elseif actionCycleStartedAt>0 and now-actionCycleStartedAt>=ACTION_RUN_DURATION then
+      actionPauseUntil=now+ACTION_PAUSE_DURATION
+      Say("连续运行 60 秒，开始全局暂停 10 秒；暂停期间不发起新的搜索、购买或放饵操作。","error")
+    end
   end
   if searchPollElapsed>=0.20 then
     searchPollElapsed=0
