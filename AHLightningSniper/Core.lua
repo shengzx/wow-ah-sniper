@@ -1259,7 +1259,7 @@ local function StartAutoSniping()
   end
 end
 autoButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-autoButton:SetSize(112,27)
+autoButton:SetSize(165,27)
 autoButton:SetPoint("TOPLEFT",panel,"TOPLEFT",390,-358)
 autoButton:SetScript("OnClick",function()
   if autoSniping then StopAutoSniping("自动搜索已停止。") else StartAutoSniping() end
