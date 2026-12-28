@@ -1500,7 +1500,17 @@ Refresh=function()
   if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
 local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_SYSTEM_READY","AUCTION_HOUSE_THROTTLED_MESSAGE_SENT"}
-for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
+for _,e in ipairs(ev) do
+  local ok,err=pcall(ADDON.RegisterEvent,ADDON,e)
+  if not ok then
+    local msg="事件注册失败："..tostring(e).."｜"..tostring(err)
+    if DEFAULT_CHAT_FRAME and type(DEFAULT_CHAT_FRAME.AddMessage)=="function" then
+      DEFAULT_CHAT_FRAME:AddMessage("|cffff5555[马小慧拍卖狙击]|r "..msg)
+    elseif type(print)=="function" then
+      print("[马小慧拍卖狙击] "..msg)
+    end
+  end
+end
 local licenseCheckPending = true
 ADDON:SetScript("OnEvent",function(_,event,...)
   -- 登录/重载后先等待无限服规则集与阵营信息就绪，再进行唯一一次启动授权判断。
