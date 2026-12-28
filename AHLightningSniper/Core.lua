@@ -120,8 +120,6 @@ local function ReadThrottleReady()
 end
 
 -- 节流诊断：记录 Ready 状态变化，以及暴雪节流队列的关键事件。
-local lastThrottleReady=nil
-local lastThrottleReadyAt=nil
 -- 高频 Ready/节流事件日志已移除；保留 Ready 查询用于自动搜索门控。
 
 
@@ -1224,7 +1222,7 @@ end)
 local function UpdateAutoControls()
   if autoButton then
     if autoCycleCooldownActive then
-      autoButton:SetText("冷却中（点击停止）")
+      autoButton:SetText("冷却中 "..math.max(0,math.ceil(autoCycleCooldownUntil-GetTime())).."秒（点击停止）")
     else
       autoButton:SetText(autoSniping and "停止自动搜索" or "自动搜索")
     end
