@@ -36,6 +36,7 @@ local autoPurchaseCount=0
 local autoCycleCooldownActive=false
 local autoCycleCooldownUntil=0
 local autoCycleCooldownDisplay=-1
+local autoRunCountdownDisplay=-1
 local AUTO_RUN_SECONDS=600
 local AUTO_COOLDOWN_SECONDS=230
 local bruteMode=DB.bruteMode==true
@@ -1222,6 +1223,9 @@ local function UpdateAutoControls()
   if autoButton then
     if autoCycleCooldownActive then
       autoButton:SetText("冷却中 "..math.max(0,math.ceil(autoCycleCooldownUntil-GetTime())).."秒（点击停止）")
+    elseif autoSniping and autoSnipingStartedAt>0 then
+      local remaining=math.max(0,math.ceil(AUTO_RUN_SECONDS-(GetTime()-autoSnipingStartedAt)))
+      autoButton:SetText("运行中 "..remaining.."秒（点击停止）")
     else
       autoButton:SetText(autoSniping and "停止自动搜索" or "自动搜索")
     end
@@ -1230,6 +1234,7 @@ end
 StopAutoSniping=function(message)
   autoSniping=false
   autoSnipingStartedAt=0
+  autoRunCountdownDisplay=-1
   if state=="WAIT_RESULTS" or state=="READY" then Reset() end
   UpdateAutoControls()
   if message then Say(message) end
@@ -1246,6 +1251,7 @@ local function StartAutoSniping()
   if not ahIsOpen then Say("请先打开拍卖行。"); return end
   autoSniping=true
   autoSnipingStartedAt=GetTime()
+  autoRunCountdownDisplay=-1
   autoPurchaseCount=0
   UpdateAutoControls()
   if not TryAutoSearch() then
@@ -1800,6 +1806,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       end
     end
   elseif autoSniping and autoSnipingStartedAt>0 and now-autoSnipingStartedAt>=AUTO_RUN_SECONDS then
+    autoRunCountdownDisplay=-1
     autoCycleCooldownActive=true
     autoCycleCooldownUntil=now+AUTO_COOLDOWN_SECONDS
     autoCycleCooldownDisplay=-1
@@ -1809,6 +1816,12 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     end
     UpdateAutoControls()
     Say("自动搜索已运行600秒，进入230秒CD；期间暂停所有插件拍卖行请求。","warning")
+  elseif autoSniping and autoSnipingStartedAt>0 then
+    local remaining=math.max(0,math.ceil(AUTO_RUN_SECONDS-(now-autoSnipingStartedAt)))
+    if remaining~=autoRunCountdownDisplay then
+      autoRunCountdownDisplay=remaining
+      UpdateAutoControls()
+    end
   end
   if searchPollElapsed>=0.20 then
     searchPollElapsed=0
