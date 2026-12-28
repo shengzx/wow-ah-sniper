@@ -51,6 +51,8 @@ local purchaseSearchPaused=false
 local cleanupUntil=0
 -- 任意搜索请求成功发出后，0.3 秒内禁止再次发起搜索。
 local lastSearchSentAt=0
+local lastStartSentAt=0
+local autoSearchDelayUntil=0
 local SEARCH_INTERVAL=0.3
 local cleanupWasBrute=false
 local CLEANUP_DELAY=0.8
@@ -591,6 +593,14 @@ TryAutoSearch=function()
   if autoCycleCooldownActive or not autoSniping or not ahIsOpen
     or fishingSearchPaused or purchaseSearchPaused or state~="IDLE" then return false end
   if ReadThrottleReady()~=true then return false end
+  -- Start 请求实际发出后，至少间隔 0.3 秒才允许下一次 Search。
+  -- 若间隔尚未结束，记录到期时间，由 OnUpdate 到时补发，不丢失本轮自动搜索。
+  local now=GetTime()
+  if lastStartSentAt>0 and now-lastStartSentAt<SEARCH_INTERVAL then
+    autoSearchDelayUntil=lastStartSentAt+SEARCH_INTERVAL
+    return false
+  end
+  autoSearchDelayUntil=0
   local selected=SelectedItem()
   if not selected then
     StopAutoSniping("自动搜索已停止：当前没有选中的目标。")
@@ -1539,6 +1549,8 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     local sentAt=GetTime()
     if state=="BUYING" and candidate and not candidate.startSentAt then
       candidate.startSentAt=sentAt
+      lastStartSentAt=sentAt
+      autoSearchDelayUntil=sentAt+SEARCH_INTERVAL
     elseif state=="CONFIRMING" and candidate and not candidate.confirmSentAt then
       candidate.confirmSentAt=sentAt
     elseif state=="WAIT_RESULTS" and autoSniping and searchSentAt==nil then
@@ -1762,6 +1774,10 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   end
   searchPollElapsed=searchPollElapsed+(elapsed or 0)
   local now=GetTime()
+  if autoSearchDelayUntil>0 and now>=autoSearchDelayUntil then
+    autoSearchDelayUntil=0
+    if autoSniping and ahIsOpen and state=="IDLE" then TryAutoSearch() end
+  end
   if autoCycleCooldownActive then
     local remaining=math.max(0,math.ceil(autoCycleCooldownUntil-now))
     if remaining~=autoCycleCooldownDisplay then
