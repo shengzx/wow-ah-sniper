@@ -31,6 +31,7 @@ if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SF
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local StartTitleAlert, StopTitleAlert
 local autoSniping = false
+local autoSnipingStartedAt=0
 local bruteMode=DB.bruteMode==true
 local fishingMode=DB.fishingMode==true
 local fishingGold=math.max(0,math.floor(tonumber(DB.fishingGold) or 0))
@@ -44,14 +45,6 @@ local cleanupUntil=0
 -- 任意搜索请求成功发出后，0.3 秒内禁止再次发起搜索。
 local lastSearchSentAt=0
 local SEARCH_INTERVAL=0.3
--- 每运行 60 秒，暂停插件发起新的操作 10 秒；拍卖行关闭时不累计。
-local ACTION_RUN_DURATION=60
-local ACTION_PAUSE_DURATION=10
-local actionCycleStartedAt=0
-local actionPauseUntil=0
-local function IsActionPaused()
-  return actionPauseUntil>0 and GetTime()<actionPauseUntil
-end
 local cleanupItemID=nil
 local cleanupWasBrute=false
 local CLEANUP_DELAY=0.8
@@ -80,6 +73,7 @@ local currentSearchItemID = nil
 local currentSearchItemName = nil
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
 local searchSequence, searchStartedAt = 0, 0
+local searchSentAt = nil
 local lastSearchText = nil
 local searchPollElapsed = 0
 local searchPreviewText = nil
@@ -552,7 +546,7 @@ end
 local TryAutoSearch
 local StopAutoSniping
 local function SearchAuctionItem(itemID,forSniping)
-  if purchaseSearchPaused or IsActionPaused() then return false end
+  if purchaseSearchPaused then return false end
   local now=GetTime()
   if lastSearchSentAt>0 and now-lastSearchSentAt<SEARCH_INTERVAL then return false end
   local api=C_AuctionHouse
@@ -570,6 +564,7 @@ local function SearchAuctionItem(itemID,forSniping)
   if forSniping then
     searchSequence=searchSequence+1
     searchStartedAt=GetTime()
+    searchSentAt=nil
     state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
     stateStarted=searchStartedAt
   end
@@ -583,12 +578,18 @@ local function SearchAuctionItem(itemID,forSniping)
     return false
   end
   lastSearchSentAt=GetTime()
+  if forSniping and autoSniping and autoSnipingStartedAt>0 then
+    local now=GetTime()
+    local elapsed=math.max(0,now-autoSnipingStartedAt)
+    Say("自动搜索计时｜第"..searchSequence.."次发起｜时刻 "..date("%H:%M:%S")
+      .."｜启动后 "..string.format("%.2f",elapsed).." 秒｜Ready="..tostring(ReadThrottleReady()))
+  end
   return true
 end
 -- 自动狙击只在客户端 Ready 事件后搜索；若事件已在结果返回前到达，则结果处理时补一次状态检查。
 TryAutoSearch=function()
   if not autoSniping or not ahIsOpen or fishingSearchPaused or purchaseSearchPaused
-    or IsActionPaused() or state~="IDLE" then return false end
+    or state~="IDLE" then return false end
   if ReadThrottleReady()~=true then return false end
   local selected=SelectedItem()
   if not selected then
@@ -671,10 +672,6 @@ local function StartSearch(selected)
   SearchAuctionItem(selected.itemID,true)
 end
 local function Buy(selected)
-  if IsActionPaused() then
-    Say("插件正在进行 10 秒定时休息，暂不接受新的购买操作。","error")
-    return
-  end
   if not selected then Reset("当前没有选中的狙击目标。","error"); return end
   if not candidate or state~="READY" then
     Reset("当前没有可用的低价候选，请重新搜索。","error")
@@ -727,10 +724,6 @@ local function Buy(selected)
   if not autoSniping then Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."，正在核对服务器报价。") end
 end
 local function StartBrutePurchase(selected)
-  if IsActionPaused() then
-    Say("插件正在进行 10 秒定时休息，暂不接受新的暴力购买操作。","error")
-    return
-  end
   if state=="CLEANING" then Say("清理尚未结束，暂不接受下一轮购买。","error"); return end
   if state=="BUYING" or state=="CONFIRMING" then Say("上一笔购买仍在处理中，忽略本次滚轮请求。","info"); return end
   if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
@@ -810,10 +803,6 @@ end
 
 local function StartFishingPost()
   if not fishingMode or not ahIsOpen or not HasValidLicense() then return end
-  if IsActionPaused() then
-    Say("插件正在进行 10 秒定时休息，暂不接受新的放饵操作。","error")
-    return
-  end
   if pendingFishingPost or fishingSearchPaused then return end
   if state=="BUYING" or state=="CONFIRMING" then
     Say("当前正在处理购买请求，请稍后再放饵。","error")
@@ -1216,6 +1205,7 @@ local function UpdateAutoControls()
 end
 StopAutoSniping=function(message)
   autoSniping=false
+  autoSnipingStartedAt=0
   if state=="WAIT_RESULTS" or state=="READY" then Reset() end
   UpdateAutoControls()
   if message then Say(message) end
@@ -1227,6 +1217,7 @@ local function StartAutoSniping()
   if PriceCap(selected)<=0 then Say("请先为当前目标设置大于 0 的最高单价。"); return end
   if not ahIsOpen then Say("请先打开拍卖行。"); return end
   autoSniping=true
+  autoSnipingStartedAt=GetTime()
   UpdateAutoControls()
   if not TryAutoSearch() then
     Say("自动搜索已启动｜等待客户端 Ready 恢复事件。","info")
@@ -1509,13 +1500,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   if licenseCheckPending then
     if event=="AUCTION_HOUSE_SHOW" then
       ahIsOpen=true
-      actionCycleStartedAt=GetTime()
-      actionPauseUntil=0
     end
     if event=="AUCTION_HOUSE_CLOSED" then
       ahIsOpen=false
-      actionCycleStartedAt=0
-      actionPauseUntil=0
     end
     return
   end
@@ -1525,6 +1512,8 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       candidate.startSentAt=sentAt
     elseif state=="CONFIRMING" and candidate and not candidate.confirmSentAt then
       candidate.confirmSentAt=sentAt
+    elseif state=="WAIT_RESULTS" and autoSniping and searchSentAt==nil then
+      searchSentAt=sentAt
     end
     return
   end
@@ -1542,13 +1531,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   if event=="AUCTION_HOUSE_SHOW" then
     ahIsOpen=true
-    actionCycleStartedAt=GetTime()
-    actionPauseUntil=0
     LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then
     ahIsOpen=false
-    actionCycleStartedAt=0
-    actionPauseUntil=0
     autoSniping=false; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="AUCTION_HOUSE_AUCTION_CREATED" then
     if pendingFishingPost then
@@ -1583,6 +1568,18 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     -- 只有本插件当前发起的搜索（WAIT_RESULTS）才处理结果，避免接管其他页面的搜索。
     if id and state=="WAIT_RESULTS" then
       activeItemID=tonumber(id)
+      if autoSniping and autoSnipingStartedAt>0 then
+        local resultAt=GetTime()
+        local elapsed=math.max(0,resultAt-autoSnipingStartedAt)
+        local response=math.max(0,resultAt-searchStartedAt)
+        local callToSent=searchSentAt and math.max(0,searchSentAt-searchStartedAt) or nil
+        local sentToResult=searchSentAt and math.max(0,resultAt-searchSentAt) or nil
+        Say("自动搜索计时｜第"..searchSequence.."次返回｜时刻 "..date("%H:%M:%S")
+          .."｜启动后 "..string.format("%.2f",elapsed).." 秒"
+          .."｜调用→实际发送 "..(callToSent and string.format("%.2f",callToSent).." 秒" or "未捕获")
+          .."｜实际发送→结果 "..(sentToResult and string.format("%.2f",sentToResult).." 秒" or "未捕获")
+          .."｜调用→结果 "..string.format("%.2f",response).." 秒")
+      end
       local selected=SelectedItem()
       if selected and tonumber(selected.itemID)==tonumber(id) then
         local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
@@ -1745,19 +1742,6 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   end
   searchPollElapsed=searchPollElapsed+(elapsed or 0)
   local now=GetTime()
-  if ahIsOpen then
-    if actionPauseUntil>0 then
-      if now>=actionPauseUntil then
-        actionPauseUntil=0
-        actionCycleStartedAt=now
-        Say("10 秒定时休息结束，恢复插件操作。")
-        if autoSniping and state=="IDLE" then TryAutoSearch() end
-      end
-    elseif actionCycleStartedAt>0 and now-actionCycleStartedAt>=ACTION_RUN_DURATION then
-      actionPauseUntil=now+ACTION_PAUSE_DURATION
-      Say("连续运行 60 秒，开始全局暂停 10 秒；暂停期间不发起新的搜索、购买或放饵操作。","error")
-    end
-  end
   if searchPollElapsed>=0.20 then
     searchPollElapsed=0
     if ahIsOpen then SyncSearchItem() end
