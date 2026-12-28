@@ -32,6 +32,7 @@ local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local StartTitleAlert, StopTitleAlert
 local autoSniping = false
 local autoSnipingStartedAt=0
+local autoPurchaseCount=0
 local bruteMode=DB.bruteMode==true
 local fishingMode=DB.fishingMode==true
 local fishingGold=math.max(0,math.floor(tonumber(DB.fishingGold) or 0))
@@ -618,7 +619,11 @@ local function PurchaseTimingText(c,finishedAt)
   local confirmSentAt=tonumber(c.confirmSentAt)
   local lastSentAt=confirmSentAt or sentAt
   local totalStart=clickAt or startAt
-  return "计时｜右击→Start "..elapsed(clickAt,startAt)
+  local sessionInfo=""
+  if tonumber(c.autoPurchaseCount) then
+    sessionInfo="自动购买第 "..tostring(c.autoPurchaseCount).." 次｜自动搜索启动后 "..string.format("%.2f",tonumber(c.autoSearchElapsed) or 0).." 秒｜"
+  end
+  return sessionInfo.."计时｜右击→Start "..elapsed(clickAt,startAt)
     .."｜Start→实际发送 "..elapsed(startAt,sentAt)
     .."｜发送→报价 "..elapsed(sentAt,quoteAt)
     .."｜报价→Confirm "..elapsed(quoteAt,confirmAt)
@@ -707,6 +712,11 @@ local function Buy(selected)
   if StopTitleAlert then StopTitleAlert() end
   candidate.rightClickAt=requestAt
   candidate.buyStartedAt=GetTime()
+  if autoSniping then
+    autoPurchaseCount=autoPurchaseCount+1
+    candidate.autoPurchaseCount=autoPurchaseCount
+    candidate.autoSearchElapsed=math.max(0,candidate.buyStartedAt-autoSnipingStartedAt)
+  end
   candidate.startCallAt=candidate.buyStartedAt
   candidate.startSentAt=nil
   candidate.quoteAt=nil
@@ -1218,6 +1228,7 @@ local function StartAutoSniping()
   if not ahIsOpen then Say("请先打开拍卖行。"); return end
   autoSniping=true
   autoSnipingStartedAt=GetTime()
+  autoPurchaseCount=0
   UpdateAutoControls()
   if not TryAutoSearch() then
     Say("自动搜索已启动｜等待客户端 Ready 恢复事件。","info")
