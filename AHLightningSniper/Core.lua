@@ -612,33 +612,35 @@ TryAutoSearch=function()
   end
   return SearchAuctionItem(selected.itemID,true)
 end
--- 统一输出购买各阶段耗时。MESSAGE_SENT 没有请求 ID，因此只在当前购买阶段捕获首个发送事件。
+-- 只统计插件可控制的阶段；实际发送后到报价/成交属于服务器处理，不纳入耗时。
 local function PurchaseTimingText(c,finishedAt)
   if type(c)~="table" then return "" end
-  local now=tonumber(finishedAt) or GetTime()
   local function elapsed(a,b)
-    if tonumber(a) and tonumber(b) then return string.format("%.2f",math.max(0,b-a)).."秒" end
-    return "未记录"
+    if tonumber(a) and tonumber(b) then return math.max(0,b-a) end
+    return nil
   end
-  local clickAt=tonumber(c.rightClickAt) or tonumber(c.buyStartedAt)
+  local searchAt=tonumber(c.searchSentAt) or tonumber(c.searchStartedAt)
+  local foundAt=tonumber(c.foundAt)
+  local clickAt=tonumber(c.rightClickAt)
   local startAt=tonumber(c.startCallAt) or tonumber(c.buyStartedAt)
   local sentAt=tonumber(c.startSentAt)
-  local quoteAt=tonumber(c.quoteAt)
-  local confirmAt=tonumber(c.confirmCallAt)
-  local confirmSentAt=tonumber(c.confirmSentAt)
-  local lastSentAt=confirmSentAt or sentAt
-  local totalStart=clickAt or startAt
+  local d1=elapsed(searchAt,foundAt)
+  local d2=elapsed(foundAt,clickAt)
+  local d3=elapsed(clickAt,startAt)
+  local d4=elapsed(startAt,sentAt)
+  local total=(d1 and d2 and d3 and d4) and (d1+d2+d3+d4) or nil
+  local function show(value)
+    return value and string.format("%.2f",value).."秒" or "未记录"
+  end
   local sessionInfo=""
   if tonumber(c.autoPurchaseCount) then
     sessionInfo="自动购买第 "..tostring(c.autoPurchaseCount).." 次｜自动搜索启动后 "..string.format("%.2f",tonumber(c.autoSearchElapsed) or 0).." 秒｜"
   end
-  return sessionInfo.."计时｜右击→Start "..elapsed(clickAt,startAt)
-    .."｜Start→实际发送 "..elapsed(startAt,sentAt)
-    .."｜发送→报价 "..elapsed(sentAt,quoteAt)
-    .."｜报价→Confirm "..elapsed(quoteAt,confirmAt)
-    .."｜Confirm→实际发送 "..elapsed(confirmAt,confirmSentAt)
-    .."｜最后发送→结果 "..elapsed(lastSentAt,now)
-    .."｜总耗时 "..elapsed(totalStart,now)
+  return sessionInfo.."计时｜搜索→发现 "..show(d1)
+    .."｜发现→右击 "..show(d2)
+    .."｜右击→Start "..show(d3)
+    .."｜Start→实际发送 "..show(d4)
+    .."｜总耗时 "..show(total)
 end
 
 -- 只有客户端明确返回购买失败时才执行清理；报价超限等其他流程不清理。
@@ -1640,6 +1642,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             itemName=selected.name or ItemName(id),
             foundAt=foundAt,
             searchStartedAt=searchStartedAt,
+            searchSentAt=searchSentAt or searchStartedAt,
             searchDuration=math.max(0,foundAt-searchStartedAt),
             searchSequence=searchSequence,
             searchResultEvent=event,
@@ -1718,7 +1721,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         local searchedPrice=tonumber(old.listedUnitPrice) or 0
         local searchDelay=tonumber(old.searchDuration) or 0
         if autoSniping then
-          msg="报价失败：服务器 "..Money(unit).."/个；搜索 "..string.format("%.2f",searchDelay).." 秒，Start→报价 "..string.format("%.2f",quoteDelay).." 秒。已取消，继续搜索。\n"..PurchaseTimingText(old,quoteAt)
+          msg="报价失败：服务器 "..Money(unit).."/个；已取消，继续搜索。\n"..PurchaseTimingText(old,quoteAt)
         else
           msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消。\n"..PurchaseTimingText(old,quoteAt)
         end
