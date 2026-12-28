@@ -120,10 +120,6 @@ local function ReadThrottleReady()
   return ready==true
 end
 
--- 节流诊断：记录 Ready 状态变化，以及暴雪节流队列的关键事件。
--- 高频 Ready/节流事件日志已移除；保留 Ready 查询用于自动搜索门控。
-
-
 -- 授权系统：第二批激活码统一自生成起 7 天内可使用；成功激活后账号级长期保存。
 local LICENSE_EXPIRES_AT = 1798575126 -- 2026-12-29 20:12:06 UTC（第二批生成时间 + 7 天）
 local LICENSE_CODES = {
@@ -1503,7 +1499,7 @@ Refresh=function()
   activationFrame:Hide()
   if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
-local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_SYSTEM_READY","AUCTION_HOUSE_THROTTLED_MESSAGE_SENT"}
+local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_SYSTEM_READY","AUCTION_HOUSE_THROTTLED_MESSAGE_SENT"}
 for _,e in ipairs(ev) do
   local ok,err=pcall(ADDON.RegisterEvent,ADDON,e)
   if not ok then
@@ -1563,11 +1559,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   if event=="AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
     if autoSniping then TryAutoSearch() end
-    return
-  end
-  if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED"
-    or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE_RECEIVED"
-    or event=="AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED" then
     return
   end
   if not HasValidLicense() then
@@ -1775,7 +1766,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local timing=PurchaseTimingText(candidate,GetTime())
       RefreshAfterPurchaseFailure(candidate.itemID,"商品可能已被抢先买走\n"..timing,true)
     end
-  -- AUCTION_HOUSE_SHOW_ERROR 是通用界面事件，不用于重置狙击状态；搜索超时由 OnUpdate 处理。
   end
 end)
 ADDON:SetScript("OnUpdate",function(_,elapsed)
