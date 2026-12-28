@@ -62,7 +62,7 @@ if autoHarvestNumerator<1 or autoHarvestNumerator>4 or autoHarvestNumerator%1~=0
 if autoTolerancePercent~=1 and autoTolerancePercent~=5 and autoTolerancePercent~=10 and autoTolerancePercent~=15 and autoTolerancePercent~=20 then autoTolerancePercent=10 end
 if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity~=20 and bruteQuantity~=50 and bruteQuantity~=100 and bruteQuantity~=200 then bruteQuantity=3 end
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
-local autoButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButton, bruteQuantityButtons
+local autoButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButton
 local harvestRatioButton, toleranceButton, fishingModeButton
 DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
@@ -1296,7 +1296,6 @@ toleranceButton:SetScript("OnClick",function()
 end)
 UpdateAutoPurchaseControls()
  -- 暴力模式：开启后滚轮上下各触发一次购买请求；关闭时滚轮不绑定、不产生操作。
-bruteQuantityButtons={}
 local function UpdateBruteControls()
   if bruteModeButton then bruteModeButton:SetText(bruteMode and "暴力模式：开启" or "暴力模式：关闭") end
   if bruteQuantityButton then bruteQuantityButton:SetText("暴力数量："..bruteQuantity) end
@@ -1847,7 +1846,6 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   end
   -- 自动搜索只由 Ready 事件驱动。
   if pendingFishingPost and GetTime()-(pendingFishingPost.startedAt or 0)>8 then
-    local pending=pendingFishingPost
     pendingFishingPost=nil
     fishingSearchPaused=false
     state="IDLE"
