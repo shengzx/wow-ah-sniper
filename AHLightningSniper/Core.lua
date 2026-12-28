@@ -724,6 +724,9 @@ local function Buy(selected)
   candidate.quoteAt=nil
   candidate.confirmCallAt=nil
   candidate.confirmSentAt=nil
+  -- 先以 Start 调用时刻作为兜底；收到 MESSAGE_SENT 后会校准为实际发送时刻。
+  lastStartSentAt=GetTime()
+  autoSearchDelayUntil=lastStartSentAt+SEARCH_INTERVAL
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
   if not ok then
     if autoSniping then
