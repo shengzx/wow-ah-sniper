@@ -1115,7 +1115,8 @@ local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
 listArea:SetSize(524,177)
 -- 滚轮购买由 Bind() 的全局 MOUSEWHEELUP / MOUSEWHEELDOWN 覆盖绑定处理，
--- 不再依赖鼠标是否位于插件面板或清单区域。local listContent=CreateFrame("Frame",nil,listArea)
+-- 不再依赖鼠标是否位于插件面板或清单区域。
+local listContent=CreateFrame("Frame",nil,listArea)
 listContent:SetSize(500,177)
 listArea:SetScrollChild(listContent)
 SetPriceBoxes=function(g,s,c)
