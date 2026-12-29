@@ -1314,6 +1314,21 @@ local function UpdateAutoControls()
     end
   end
 end
+-- 搜索异常统计不依赖自动狙击开关：凡是本插件发起的狙击搜索都纳入全局检测。
+local function RegisterSlowSearch(duration,now)
+  autoSearchSlowCount=autoSearchSlowCount+1
+  Reset()
+  Say(string.format("搜索耗时 %.3f 秒，超过 0.5 秒，本轮结果作废（连续异常 %d/%d）。",duration,autoSearchSlowCount,AUTO_SEARCH_SLOW_MAX),"warning")
+  if autoSearchSlowCount>=AUTO_SEARCH_SLOW_MAX then
+    autoSearchPauseUntil=(now or GetTime())+AUTO_SEARCH_PAUSE_SECONDS
+    autoSearchDelayUntil=0
+    UpdateAutoControls()
+    Say("连续 3 次搜索耗时超过 0.5 秒，插件进入全局 60 秒冷却：查询和购买全部暂停。","warning")
+    return true
+  end
+  if autoSniping then TryAutoSearch() end
+  return false
+end
 StopAutoSniping=function(message)
   autoSniping=false
   if state=="WAIT_RESULTS" or state=="READY" then Reset() end
@@ -1646,7 +1661,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       end
     elseif state=="CONFIRMING" and candidate and not candidate.confirmSentAt then
       candidate.confirmSentAt=sentAt
-    elseif state=="WAIT_RESULTS" and autoSniping and searchSentAt==nil then
+    elseif state=="WAIT_RESULTS" and searchSentAt==nil then
       searchSentAt=sentAt
       if autoSearchLastActualSentAt then
         local actualInterval=sentAt-autoSearchLastActualSentAt
@@ -1714,19 +1729,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if selected and tonumber(selected.itemID)==tonumber(id) then
         local resultAt=GetTime()
         local searchDuration=searchSentAt and math.max(0,resultAt-searchSentAt) or math.max(0,resultAt-searchStartedAt)
-        if autoSniping and searchDuration>AUTO_SEARCH_SLOW_LIMIT then
-          autoSearchSlowCount=autoSearchSlowCount+1
-          Reset()
-          Say(string.format("搜索耗时 %.3f 秒，超过 0.5 秒，本轮结果作废（连续异常 %d/%d）。",searchDuration,autoSearchSlowCount,AUTO_SEARCH_SLOW_MAX),"warning")
-          if autoSearchSlowCount>=AUTO_SEARCH_SLOW_MAX then
-            autoSearchPauseUntil=GetTime()+AUTO_SEARCH_PAUSE_SECONDS
-            UpdateAutoControls()
-            Say("连续 3 次搜索耗时超过 0.5 秒，插件进入全局 60 秒冷却：查询和购买全部暂停。","warning")
-          else
-            TryAutoSearch()
-          end
+        if searchDuration>AUTO_SEARCH_SLOW_LIMIT then
+          RegisterSlowSearch(searchDuration,resultAt)
           return
-        elseif autoSniping then
+        else
           autoSearchSlowCount=0
         end
         local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
@@ -1900,18 +1906,10 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       UpdateAutoControls()
     end
   end
-  if autoSniping and state=="WAIT_RESULTS" and searchSentAt
-    and now-searchSentAt>AUTO_SEARCH_SLOW_LIMIT then
-    local duration=now-searchSentAt
-    autoSearchSlowCount=autoSearchSlowCount+1
-    Reset()
-    Say(string.format("搜索耗时 %.3f 秒，超过 0.5 秒，本轮结果作废（连续异常 %d/%d）。",duration,autoSearchSlowCount,AUTO_SEARCH_SLOW_MAX),"warning")
-    if autoSearchSlowCount>=AUTO_SEARCH_SLOW_MAX then
-      autoSearchPauseUntil=now+AUTO_SEARCH_PAUSE_SECONDS
-      UpdateAutoControls()
-      Say("连续 3 次搜索耗时超过 0.5 秒，插件进入全局 60 秒冷却：查询和购买全部暂停。","warning")
-    else
-      TryAutoSearch()
+  if state=="WAIT_RESULTS" then
+    local timingStart=searchSentAt or searchStartedAt
+    if timingStart and timingStart>0 and now-timingStart>AUTO_SEARCH_SLOW_LIMIT then
+      RegisterSlowSearch(now-timingStart,now)
     end
   end
   if searchPollElapsed>=0.20 then
@@ -1945,21 +1943,8 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     Say("放饵请求已发出，但暂未收到服务器成功事件；请查看我的拍卖确认是否上架。","error")
   end
   if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>4.0 then
-    -- 4 秒仍无结果视为搜索超时；若实际发送时间缺失，也计入一次异常，避免漏判。
-    if autoSniping then
-      autoSearchSlowCount=autoSearchSlowCount+1
-      Reset()
-      Say("搜索超过 4 秒仍未收到结果，本轮作废（连续异常 "..autoSearchSlowCount.."/"..AUTO_SEARCH_SLOW_MAX.."）。","warning")
-      if autoSearchSlowCount>=AUTO_SEARCH_SLOW_MAX then
-        autoSearchPauseUntil=GetTime()+AUTO_SEARCH_PAUSE_SECONDS
-        UpdateAutoControls()
-        Say("连续 3 次搜索异常，插件进入全局 60 秒冷却：查询和购买全部暂停。","warning")
-      else
-        TryAutoSearch()
-      end
-    else
-      Reset("搜索超时，本轮作废；可等待自动搜索或重新投饵。","error")
-    end
+    -- 兜底处理：正常情况下 0.5 秒检测已先行作废；这里覆盖发送时间异常缺失的情况。
+    RegisterSlowSearch(GetTime()-stateStarted,GetTime())
   elseif state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
     -- 候选过期后清除本地缓存；自动搜索模式立即尝试下一轮，仍受 Ready gate 约束。
     if autoSniping then
