@@ -50,6 +50,8 @@ local autoSearchDelayUntil=0
 local SEARCH_INTERVAL=0.3
 -- 自动搜索最近一次实际发送时间，用于统计真实发送间隔。
 local autoSearchLastActualSentAt=nil
+-- 暴力模式购买请求的实际发送时间，用于显示本次时间及与上次发送的间隔。
+local bruteLastActualSentAt=nil
 local autoSearchSlowCount=0
 local autoSearchPauseUntil=0
 local AUTO_SEARCH_SLOW_LIMIT=0.5
@@ -676,6 +678,7 @@ local function RefreshAfterPurchaseFailure(message,shouldCleanup)
     state,activeItemID,candidate,quote="BRUTE_READY",nil,nil,nil
     stateStarted=0
     if message then Say(message,"error") end
+    if autoSniping then TryAutoSearch() end
   else
     Reset(message,"error")
   end
@@ -785,6 +788,7 @@ key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:Regis
 local function BruteWheelPurchase()
   -- 第一层只做常量/状态过滤；无效滚轮不查授权、不扫描清单、不调用购买 API。
   if not bruteMode or not ahIsOpen then return end
+  if autoSniping and (state=="WAIT_RESULTS" or state=="READY") then Reset() end
   if state~="IDLE" and state~="BRUTE_READY" then return end
   if not HasValidLicense() then return end
   local selected=SelectedItem()
@@ -1307,7 +1311,6 @@ StopAutoSniping=function(message)
   if message then Say(message) end
 end
 local function StartAutoSniping()
-  if bruteMode then Say("请先关闭暴力模式，再启动自动搜索。","error"); return end
   local selected=SelectedItem()
   if not selected then Say("请先在狙击清单中选中一个目标。"); return end
   if PriceCap(selected)<=0 then Say("请先为当前目标设置大于 0 的最高单价。"); return end
@@ -1370,8 +1373,6 @@ bruteModeButton:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-390)
 bruteModeButton:SetScript("OnClick",function()
   bruteMode=not bruteMode
   DB.bruteMode=bruteMode
-  if bruteMode and autoSniping then StopAutoSniping("已停止自动搜索，暴力模式已开启。") end
-  if state~="IDLE" then Reset("暴力模式切换，当前购买流程已重置。") end
   SaveDB()
   UpdateBruteControls()
   Bind(ahIsOpen)
@@ -1620,6 +1621,15 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       candidate.startSentAt=sentAt
       lastStartSentAt=sentAt
       autoSearchDelayUntil=sentAt+SEARCH_INTERVAL
+      if candidate.brute then
+        local clockText=date("%H:%M:%S")
+        if bruteLastActualSentAt then
+          Say(string.format("暴力购买实际发送｜本次发送时间 %s｜距上一次实际发送 %.3f 秒",clockText,sentAt-bruteLastActualSentAt),"info")
+        else
+          Say("暴力购买实际发送｜本次发送时间 "..clockText.."｜首次发送，开始计算间隔。","info")
+        end
+        bruteLastActualSentAt=sentAt
+      end
     elseif state=="CONFIRMING" and candidate and not candidate.confirmSentAt then
       candidate.confirmSentAt=sentAt
     elseif state=="WAIT_RESULTS" and autoSniping and searchSentAt==nil then
@@ -1903,6 +1913,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     stateStarted=0
     if cleanupWasBrute then
       state="BRUTE_READY"
+      if autoSniping then TryAutoSearch() end
     else
       state="IDLE"
       if autoSniping then TryAutoSearch() end
