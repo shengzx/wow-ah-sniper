@@ -772,19 +772,14 @@ local function StartBrutePurchase(selected)
   end
 end
 local function Hotkey()
-  if bruteMode then return end
+  -- 无效右击在入口立即结束：不查授权、不扫描清单、不输出消息，也不触发购买请求。
+  if bruteMode or not ahIsOpen then return end
+  if state~="READY" or type(candidate)~="table" then return end
   if not HasValidLicense() then ShowActivationUI(); return end
-  if not ahIsOpen then Say("收到右键操作，但拍卖行未打开。"); return end
   local selected=SelectedItem()
-  if not selected then Say("狙击清单没有选中目标，右键不会执行搜索或购买。"); return end
-  if state=="IDLE" then
-    Say("当前没有可购买的低价候选；请等待自动搜索或钓鱼搜索结果。")
-  elseif state=="WAIT_RESULTS" then Say("搜索结果尚未返回，请稍候。")
-  elseif state=="READY" then Buy(selected)
-  elseif state=="BUYING" or state=="CONFIRMING" then
-    -- 狙击过程中忽略重复右键，不重复请求购买。
-    return
-  end
+  if not selected then return end
+  -- Buy 内部继续执行目标、搜索轮次、有效期和价格等完整二次校验。
+  Buy(selected)
 end
 local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
 key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
