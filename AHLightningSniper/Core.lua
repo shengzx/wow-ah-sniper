@@ -30,7 +30,15 @@ end
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local StartTitleAlert, StopTitleAlert
-local autoSniping, autoInterval, autoNextScanAt = false, tonumber(DB.autoInterval) or 1.0, 0
+local autoSniping = false
+local autoSnipingStartedAt=0
+local autoPurchaseCount=0
+local autoCycleCooldownActive=false
+local autoCycleCooldownUntil=0
+local autoCycleCooldownDisplay=-1
+local autoRunCountdownDisplay=-1
+local AUTO_RUN_SECONDS=600
+local AUTO_COOLDOWN_SECONDS=230
 local bruteMode=DB.bruteMode==true
 local fishingMode=DB.fishingMode==true
 local fishingGold=math.max(0,math.floor(tonumber(DB.fishingGold) or 0))
@@ -41,7 +49,11 @@ local fishingSearchPaused=false
 local purchaseSearchPaused=false
 -- 购买失败后的统一清理等待；等待期内禁止搜索和购买。
 local cleanupUntil=0
-local cleanupItemID=nil
+-- 任意搜索请求成功发出后，0.3 秒内禁止再次发起搜索。
+local lastSearchSentAt=0
+local lastStartSentAt=0
+local autoSearchDelayUntil=0
+local SEARCH_INTERVAL=0.3
 local cleanupWasBrute=false
 local CLEANUP_DELAY=0.8
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
@@ -50,9 +62,8 @@ local autoTolerancePercent=tonumber(DB.autoTolerancePercent) or 10
 if autoHarvestNumerator<1 or autoHarvestNumerator>4 or autoHarvestNumerator%1~=0 then autoHarvestNumerator=2 end
 if autoTolerancePercent~=1 and autoTolerancePercent~=5 and autoTolerancePercent~=10 and autoTolerancePercent~=15 and autoTolerancePercent~=20 then autoTolerancePercent=10 end
 if bruteQuantity~=3 and bruteQuantity~=5 and bruteQuantity~=10 and bruteQuantity~=20 and bruteQuantity~=50 and bruteQuantity~=100 and bruteQuantity~=200 then bruteQuantity=3 end
-if autoInterval~=0.3 and autoInterval~=0.5 and autoInterval~=1.0 then autoInterval=1.0 end
 DB.autoMinQuantity2 = DB.autoMinQuantity2 == true
-local autoButton, intervalButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButton, bruteQuantityButtons
+local autoButton, minQuantityCheckbox, bruteModeButton, bruteQuantityButton
 local harvestRatioButton, toleranceButton, fishingModeButton
 DB.items = DB.items or {}
 DB.selectedItemID = tonumber(DB.selectedItemID)
@@ -70,6 +81,7 @@ local currentSearchItemID = nil
 local currentSearchItemName = nil
 -- 每次狙击搜索递增序号；候选绑定到产生它的搜索轮次，避免复用旧候选。
 local searchSequence, searchStartedAt = 0, 0
+local searchSentAt = nil
 local lastSearchText = nil
 local searchPollElapsed = 0
 local searchPreviewText = nil
@@ -96,6 +108,17 @@ local function Say(s,kind)
   end
   local color=(kind=="error" and "|cffff3333") or (kind=="success" and "|cffffff00") or "|cffffffff"
   DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. color .. message .. "|r")
+end
+
+-- 读取暴雪客户端公开的拍卖行节流系统状态。
+local function ReadThrottleReady()
+  if type(C_AuctionHouse)~="table"
+    or type(C_AuctionHouse.IsThrottledMessageSystemReady)~="function" then
+    return nil
+  end
+  local ok,ready=pcall(C_AuctionHouse.IsThrottledMessageSystemReady)
+  if not ok then return nil end
+  return ready==true
 end
 
 -- 授权系统：第二批激活码统一自生成起 7 天内可使用；成功激活后账号级长期保存。
@@ -340,11 +363,9 @@ local function ItemIcon(id)
   end
   return icon or "Interface\\Icons\\INV_Misc_QuestionMark"
 end
-local function Reset(msg,kind,immediateAutoScan)
+local function Reset(msg,kind)
   if StopTitleAlert then StopTitleAlert() end
   state,activeItemID,candidate,quote="IDLE",nil,nil,nil; stateStarted=0
-  -- 普通扫描结束仍按设置间隔继续；购买失败/超时可立即恢复扫描。
-  if autoSniping and ahIsOpen then autoNextScanAt=GetTime()+(immediateAutoScan and 0 or autoInterval) end
   if msg then Say(msg,kind) end
 end
 local function SelectedItem()
@@ -476,6 +497,7 @@ end
 local function SearchAuctionHouseUI(itemID,itemName)
   local ah=_G.AuctionHouseFrame
   local name=tostring(itemName or ItemName(itemID) or "")
+  if autoCycleCooldownActive then return false end
   if not ah or not ah:IsShown() then
     Say("已识别物品，但 AuctionHouseFrame 未显示；无法刷新拍卖行页面。")
     return false
@@ -509,7 +531,6 @@ local function SearchAuctionHouseUI(itemID,itemName)
   if type(bar.StartSearch)=="function" then
     local ok,err=pcall(bar.StartSearch,bar)
     if not ok then Say("SearchBar:StartSearch 调用失败："..tostring(err)); return false end
-    Say("已调用拍卖行界面搜索流程："..name.."。")
     return true
   end
   -- 最后尝试真实搜索按钮的 OnClick，而不是只改变输入框内容。
@@ -523,14 +544,18 @@ local function SearchAuctionHouseUI(itemID,itemName)
     local button=buttons[i]
     if Usable(button) then
       local ok,err=pcall(button.Click,button)
-      if ok then Say("已触发拍卖行搜索按钮："..name.."。"); return true end
+      if ok then return true end
     end
   end
   Say("搜索文字已填入，但找不到 StartSearch 或可用搜索按钮；未能确认页面刷新。")
   return false
 end
+local TryAutoSearch
+local StopAutoSniping
 local function SearchAuctionItem(itemID,forSniping)
-  if purchaseSearchPaused then return false end
+  if autoCycleCooldownActive or purchaseSearchPaused then return false end
+  local now=GetTime()
+  if lastSearchSentAt>0 and now-lastSearchSentAt<SEARCH_INTERVAL then return false end
   local api=C_AuctionHouse
   if not api or type(api.SendSearchQuery)~="function" or type(api.MakeItemKey)~="function" then
     Say("当前客户端没有可用的原生拍卖行搜索 API。"); return false
@@ -546,11 +571,10 @@ local function SearchAuctionItem(itemID,forSniping)
   if forSniping then
     searchSequence=searchSequence+1
     searchStartedAt=GetTime()
+    searchSentAt=nil
     state,activeItemID,candidate,quote="WAIT_RESULTS",nil,nil,nil
     stateStarted=searchStartedAt
   end
-  -- 恢复传统原生搜索流程：RefreshCommoditySearchResults 在当前无限服客户端
-  -- 未能稳定触发本插件等待的结果事件，因此狙击搜索统一使用 SendSearchQuery。
   local ok,err=pcall(api.SendSearchQuery,itemKey,{},false)
   if not ok then
     if forSniping then
@@ -560,14 +584,70 @@ local function SearchAuctionItem(itemID,forSniping)
     end
     return false
   end
+  lastSearchSentAt=GetTime()
+  -- 不输出每轮自动搜索日志，避免聊天框被高频信息刷屏。
   return true
 end
+-- 自动狙击只在客户端 Ready 事件后搜索；若事件已在结果返回前到达，则结果处理时补一次状态检查。
+TryAutoSearch=function()
+  if autoCycleCooldownActive or not autoSniping or not ahIsOpen
+    or fishingSearchPaused or purchaseSearchPaused or state~="IDLE" then return false end
+  if ReadThrottleReady()~=true then return false end
+  -- Start 请求实际发出后，至少间隔 0.3 秒才允许下一次 Search。
+  -- 若间隔尚未结束，记录到期时间，由 OnUpdate 到时补发，不丢失本轮自动搜索。
+  local now=GetTime()
+  if lastStartSentAt>0 and now-lastStartSentAt<SEARCH_INTERVAL then
+    autoSearchDelayUntil=lastStartSentAt+SEARCH_INTERVAL
+    return false
+  end
+  autoSearchDelayUntil=0
+  local selected=SelectedItem()
+  if not selected then
+    StopAutoSniping("自动搜索已停止：当前没有选中的目标。")
+    return false
+  end
+  if PriceCap(selected)<=0 then
+    StopAutoSniping("自动搜索已停止：当前目标最高单价为 0，请先设置限价。")
+    return false
+  end
+  return SearchAuctionItem(selected.itemID,true)
+end
+-- 只统计插件可控制的阶段；实际发送后到报价/成交属于服务器处理，不纳入耗时。
+local function PurchaseTimingText(c,finishedAt)
+  if type(c)~="table" then return "" end
+  local function elapsed(a,b)
+    if tonumber(a) and tonumber(b) then return math.max(0,b-a) end
+    return nil
+  end
+  local searchAt=tonumber(c.searchSentAt) or tonumber(c.searchStartedAt)
+  local foundAt=tonumber(c.foundAt)
+  local clickAt=tonumber(c.rightClickAt)
+  local startAt=tonumber(c.startCallAt) or tonumber(c.buyStartedAt)
+  local sentAt=tonumber(c.startSentAt)
+  local d1=elapsed(searchAt,foundAt)
+  local d2=elapsed(foundAt,clickAt)
+  local d3=elapsed(clickAt,startAt)
+  local d4=elapsed(startAt,sentAt)
+  local total=(d1 and d2 and d3 and d4) and (d1+d2+d3+d4) or nil
+  local function show(value)
+    return value and string.format("%.2f",value).."秒" or "未记录"
+  end
+  local sessionInfo=""
+  if tonumber(c.autoPurchaseCount) then
+    sessionInfo="自动购买第 "..tostring(c.autoPurchaseCount).." 次｜"
+  end
+  return sessionInfo.."计时｜搜索→发现 "..show(d1)
+    .."｜发现→右击 "..show(d2)
+    .."｜右击→Start "..show(d3)
+    .."｜Start→实际发送 "..show(d4)
+    .."｜总耗时 "..show(total)
+end
+
 -- 只有客户端明确返回购买失败时才执行清理；报价超限等其他流程不清理。
-local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
-  itemID=tonumber(itemID)
+local function RefreshAfterPurchaseFailure(message,shouldCleanup)
   local wasBrute=candidate and candidate.brute==true
+  local timing=candidate and PurchaseTimingText(candidate,GetTime()) or nil
   if shouldCleanup then
-    cleanupItemID=itemID or (candidate and candidate.itemID)
     cleanupWasBrute=wasBrute
     state="CLEANING"
     stateStarted=GetTime()
@@ -577,14 +657,17 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
     quote=nil
     activeItemID=nil
 
-    local cancelFn=C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase
-    if type(cancelFn)=="function" then
-      local ok,err=pcall(cancelFn)
-      if not ok then Say("购买失败清理调用异常："..tostring(err),"error") end
-    else
-      Say("购买失败清理失败：客户端没有 CancelCommoditiesPurchase 接口。","error")
+    if not autoCycleCooldownActive then
+      local cancelFn=C_AuctionHouse and C_AuctionHouse.CancelCommoditiesPurchase
+      if type(cancelFn)=="function" then
+        local ok,err=pcall(cancelFn)
+        if not ok then Say("购买失败清理调用异常："..tostring(err),"error") end
+      else
+        Say("购买失败清理失败：客户端没有 CancelCommoditiesPurchase 接口。","error")
+      end
     end
     Say("购买失败，其他人手速更快被抢走了！","error")
+    if timing then Say(timing,"error") end
     return
   end
 
@@ -594,18 +677,14 @@ local function RefreshAfterPurchaseFailure(itemID,message,shouldCleanup)
     stateStarted=0
     if message then Say(message,"error") end
   else
-    Reset(message,"error",true)
-    if ahIsOpen and itemID then SearchAuctionItem(itemID,true) end
+    Reset(message,"error")
   end
 end
-local function StartSearch(selected)
-  if not selected then return end
-  SearchAuctionItem(selected.itemID,true)
-end
 local function Buy(selected)
+  if autoCycleCooldownActive then return end
   if not selected then Reset("当前没有选中的狙击目标。","error"); return end
   if not candidate or state~="READY" then
-    Reset("当前没有可用的低价候选，请重新搜索。","error")
+    Reset("当前没有可用的低价候选，请等待自动搜索或重新投饵。","error")
     return
   end
   if tonumber(candidate.itemID)~=tonumber(selected.itemID)
@@ -620,30 +699,49 @@ local function Buy(selected)
     if autoSniping then
       Reset()
     else
-      Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
+      Reset("低价结果已过期（超过 1.5 秒），请等待自动搜索或重新投饵。","error")
     end
     return
   end
   local cap=PriceCap(selected)
   if cap<=0 then Reset("请先为当前清单物品设置大于 0 的最高单价。","error"); return end
   if cap~=tonumber(candidate.cap) or tonumber(candidate.listedUnitPrice)>=cap then
-    Reset("最高限价已变化或候选价格不再符合条件，请重新搜索。","error")
+    Reset("最高限价已变化或候选价格不再符合条件，请等待自动搜索或重新投饵。","error")
     return
   end
   local requestAt=GetTime()
-  local foundAt=tonumber(candidate.foundAt) or requestAt
-  local requestDelay=math.max(0,requestAt-foundAt)
   purchaseSearchPaused=true
   state,stateStarted="BUYING",requestAt
-  candidate.buyStartedAt=requestAt
-  local failedItemID=candidate.itemID
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
   if StopTitleAlert then StopTitleAlert() end
+  candidate.rightClickAt=requestAt
+  candidate.buyStartedAt=GetTime()
+  if autoSniping then
+    autoPurchaseCount=autoPurchaseCount+1
+    candidate.autoPurchaseCount=autoPurchaseCount
+    candidate.autoSearchElapsed=math.max(0,candidate.buyStartedAt-autoSnipingStartedAt)
+  end
+  candidate.startCallAt=candidate.buyStartedAt
+  candidate.startSentAt=nil
+  candidate.quoteAt=nil
+  candidate.confirmCallAt=nil
+  candidate.confirmSentAt=nil
+  -- 先以 Start 调用时刻作为兜底；收到 MESSAGE_SENT 后会校准为实际发送时刻。
+  lastStartSentAt=GetTime()
+  autoSearchDelayUntil=lastStartSentAt+SEARCH_INTERVAL
   local ok,e=pcall(C_AuctionHouse.StartCommoditiesPurchase,requestItemID,requestQuantity)
-  if not ok then RefreshAfterPurchaseFailure(failedItemID,autoSniping and "购买请求失败，继续搜索。" or ("发起购买报价失败："..tostring(e))); return end
+  if not ok then
+    if autoSniping then
+      StopAutoSniping("自动购买请求调用失败，已停止自动狙击："..tostring(e))
+    else
+      RefreshAfterPurchaseFailure("发起购买报价失败："..tostring(e))
+    end
+    return
+  end
   if not autoSniping then Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."，正在核对服务器报价。") end
 end
 local function StartBrutePurchase(selected)
+  if autoCycleCooldownActive then return end
   if state=="CLEANING" then Say("清理尚未结束，暂不接受下一轮购买。","error"); return end
   if state=="BUYING" or state=="CONFIRMING" then Say("上一笔购买仍在处理中，忽略本次滚轮请求。","info"); return end
   if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
@@ -666,9 +764,10 @@ local function StartBrutePurchase(selected)
   state,stateStarted="BUYING",GetTime()
     
   if StopTitleAlert then StopTitleAlert() end
+  candidate.buyStartedAt=GetTime()
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
-    RefreshAfterPurchaseFailure(candidate.itemID,"请求失败")
+    RefreshAfterPurchaseFailure("请求失败")
     return
   end
 end
@@ -679,7 +778,7 @@ local function Hotkey()
   local selected=SelectedItem()
   if not selected then Say("狙击清单没有选中目标，右键不会执行搜索或购买。"); return end
   if state=="IDLE" then
-    if bruteMode then StartBrutePurchase(selected) else StartSearch(selected) end
+    Say("当前没有可购买的低价候选；请等待自动搜索或钓鱼搜索结果。")
   elseif state=="WAIT_RESULTS" then Say("搜索结果尚未返回，请稍候。")
   elseif state=="READY" then Buy(selected)
   elseif state=="BUYING" or state=="CONFIRMING" then
@@ -721,6 +820,7 @@ local function FindBagSlot(itemID)
 end
 
 local function StartFishingPost()
+  if autoCycleCooldownActive then return end
   if not fishingMode or not ahIsOpen or not HasValidLicense() then return end
   if pendingFishingPost or fishingSearchPaused then return end
   if state=="BUYING" or state=="CONFIRMING" then
@@ -763,7 +863,6 @@ local function StartFishingPost()
     pendingFishingPost=nil
     fishingSearchPaused=false
     state="IDLE"
-    if autoSniping then autoNextScanAt=GetTime() end
     Say("放饵上架请求失败："..tostring(needsConfirmation),"error")
     return
   end
@@ -773,7 +872,6 @@ local function StartFishingPost()
       pendingFishingPost=nil
       fishingSearchPaused=false
       state="IDLE"
-      if autoSniping then autoNextScanAt=GetTime() end
       Say("放饵确认失败："..tostring(confirmError),"error")
       return
     end
@@ -781,7 +879,6 @@ local function StartFishingPost()
     pendingFishingPost=nil
     fishingSearchPaused=false
     state="IDLE"
-    if autoSniping then autoNextScanAt=GetTime() end
     Say("服务器要求二次确认，但当前客户端没有确认接口。","error")
     return
   end
@@ -1006,6 +1103,7 @@ searchPreviewText=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
 searchPreviewText:SetPoint("TOPLEFT",panel,"TOPLEFT",20,-139)
 searchPreviewText:SetText("|cffaaaaaa当前搜索物品：未识别|r")
 searchPreviewText:SetTextColor(0.78,0.76,0.70)
+
 local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
 listArea:SetSize(524,177)
@@ -1120,47 +1218,52 @@ saveItem:SetScript("OnClick",function()
   RefreshList(); Say("已更新 "..tostring(item.name).." 的最高单价："..Money(PriceCap(item)))
 end)
 
--- 自动搜索模式：插件持续搜索；发现低于最高限价的商品后等待用户右键发起购买。
+-- 自动狙击模式：只在客户端 Ready 恢复事件后搜索，发现符合条件的低价后立即发起 Start。
 local function UpdateAutoControls()
-  if autoButton then autoButton:SetText(autoSniping and "停止自动搜索" or "自动搜索") end
-  if intervalButton then intervalButton:SetText(string.format("间隔：%.1f秒",autoInterval)) end
+  if autoButton then
+    if autoCycleCooldownActive then
+      autoButton:SetText("冷却中 "..math.max(0,math.ceil(autoCycleCooldownUntil-GetTime())).."秒（点击停止）")
+    elseif autoSniping and autoSnipingStartedAt>0 then
+      local remaining=math.max(0,math.ceil(AUTO_RUN_SECONDS-(GetTime()-autoSnipingStartedAt)))
+      autoButton:SetText("运行中 "..remaining.."秒（点击停止）")
+    else
+      autoButton:SetText(autoSniping and "停止自动搜索" or "自动搜索")
+    end
+  end
 end
-local function StopAutoSniping(message)
+StopAutoSniping=function(message)
   autoSniping=false
+  autoSnipingStartedAt=0
+  autoRunCountdownDisplay=-1
   if state=="WAIT_RESULTS" or state=="READY" then Reset() end
   UpdateAutoControls()
   if message then Say(message) end
 end
 local function StartAutoSniping()
+  if autoCycleCooldownActive then
+    Say("仍在全局CD中，剩余 "..math.max(0,math.ceil(autoCycleCooldownUntil-GetTime())).." 秒。","error")
+    return
+  end
   if bruteMode then Say("请先关闭暴力模式，再启动自动搜索。","error"); return end
   local selected=SelectedItem()
   if not selected then Say("请先在狙击清单中选中一个目标。"); return end
   if PriceCap(selected)<=0 then Say("请先为当前目标设置大于 0 的最高单价。"); return end
   if not ahIsOpen then Say("请先打开拍卖行。"); return end
   autoSniping=true
-  autoNextScanAt=GetTime()
+  autoSnipingStartedAt=GetTime()
+  autoRunCountdownDisplay=-1
+  autoPurchaseCount=0
   UpdateAutoControls()
-
+  if not TryAutoSearch() then
+    Say("自动搜索已启动｜等待客户端 Ready 恢复事件。","info")
+  end
 end
 autoButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-autoButton:SetSize(112,27)
+autoButton:SetSize(165,27)
 autoButton:SetPoint("TOPLEFT",panel,"TOPLEFT",390,-358)
 autoButton:SetScript("OnClick",function()
   if autoSniping then StopAutoSniping("自动搜索已停止。") else StartAutoSniping() end
 end)
-intervalButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-intervalButton:SetSize(105,27)
-intervalButton:SetPoint("LEFT",saveItem,"RIGHT",12,0)
-intervalButton:SetScript("OnClick",function()
-  if autoInterval==0.3 then autoInterval=0.5
-  elseif autoInterval==0.5 then autoInterval=1.0
-  else autoInterval=0.3 end
-  DB.autoInterval=autoInterval
-  SaveDB()
-  UpdateAutoControls()
-  Say("自动搜索间隔已设为 "..string.format("%.1f",autoInterval).." 秒。")
-end)
-intervalButton:Show()
 UpdateAutoControls()
 -- 传统自动模式参数：收割比例与服务器报价容忍比例，均按账号保存。
 local function UpdateAutoPurchaseControls()
@@ -1193,7 +1296,6 @@ toleranceButton:SetScript("OnClick",function()
 end)
 UpdateAutoPurchaseControls()
  -- 暴力模式：开启后滚轮上下各触发一次购买请求；关闭时滚轮不绑定、不产生操作。
-bruteQuantityButtons={}
 local function UpdateBruteControls()
   if bruteModeButton then bruteModeButton:SetText(bruteMode and "暴力模式：开启" or "暴力模式：关闭") end
   if bruteQuantityButton then bruteQuantityButton:SetText("暴力数量："..bruteQuantity) end
@@ -1363,8 +1465,6 @@ LoadDB=function(showMessage)
   if savedQty==3 or savedQty==5 or savedQty==10 or savedQty==20 or savedQty==50 or savedQty==100 or savedQty==200 then bruteQuantity=savedQty else bruteQuantity=3 end
   UpdateBruteControls()
   Bind(ahIsOpen)
-  local savedInterval=tonumber(DB.autoInterval)
-  if savedInterval==0.3 or savedInterval==0.5 or savedInterval==1.0 then autoInterval=savedInterval end
   if minQuantityCheckbox then minQuantityCheckbox:SetChecked(DB.autoMinQuantity2) end
   local selected=SelectedItem()
   if selected then
@@ -1403,8 +1503,18 @@ Refresh=function()
   activationFrame:Hide()
   if ahIsOpen then Anchor(); panel:Show(); RefreshList() else panel:Hide(); Bind(false) end
 end
-local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_SHOW_ERROR","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED"}
-for _,e in ipairs(ev) do ADDON:RegisterEvent(e) end
+local ev={"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","AUCTION_HOUSE_AUCTION_CREATED","AUCTION_MULTISELL_FAILURE","ITEM_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_UPDATED","COMMODITY_SEARCH_RESULTS_RECEIVED","COMMODITY_PRICE_UPDATED","COMMODITY_PRICE_UNAVAILABLE","COMMODITY_PURCHASED","COMMODITY_PURCHASE_FAILED","COMMODITY_PURCHASE_SUCCEEDED","AUCTION_HOUSE_THROTTLED_SYSTEM_READY","AUCTION_HOUSE_THROTTLED_MESSAGE_SENT"}
+for _,e in ipairs(ev) do
+  local ok,err=pcall(ADDON.RegisterEvent,ADDON,e)
+  if not ok then
+    local msg="事件注册失败："..tostring(e).."｜"..tostring(err)
+    if DEFAULT_CHAT_FRAME and type(DEFAULT_CHAT_FRAME.AddMessage)=="function" then
+      DEFAULT_CHAT_FRAME:AddMessage("|cffff5555[马小慧拍卖狙击]|r "..msg)
+    elseif type(print)=="function" then
+      print("[马小慧拍卖狙击] "..msg)
+    end
+  end
+end
 local licenseCheckPending = true
 ADDON:SetScript("OnEvent",function(_,event,...)
   -- 登录/重载后先等待无限服规则集与阵营信息就绪，再进行唯一一次启动授权判断。
@@ -1432,8 +1542,29 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   -- 启动授权检查尚未完成时，不让拍卖行事件触发旧的即时授权判断。
   if licenseCheckPending then
-    if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true end
-    if event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false end
+    if event=="AUCTION_HOUSE_SHOW" then
+      ahIsOpen=true
+    end
+    if event=="AUCTION_HOUSE_CLOSED" then
+      ahIsOpen=false
+    end
+    return
+  end
+  if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
+    local sentAt=GetTime()
+    if state=="BUYING" and candidate and not candidate.startSentAt then
+      candidate.startSentAt=sentAt
+      lastStartSentAt=sentAt
+      autoSearchDelayUntil=sentAt+SEARCH_INTERVAL
+    elseif state=="CONFIRMING" and candidate and not candidate.confirmSentAt then
+      candidate.confirmSentAt=sentAt
+    elseif state=="WAIT_RESULTS" and autoSniping and searchSentAt==nil then
+      searchSentAt=sentAt
+    end
+    return
+  end
+  if event=="AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
+    if autoSniping then TryAutoSearch() end
     return
   end
   if not HasValidLicense() then
@@ -1444,8 +1575,12 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     Bind(false)
     return
   end
-  if event=="AUCTION_HOUSE_SHOW" then ahIsOpen=true; LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
-  elseif event=="AUCTION_HOUSE_CLOSED" then ahIsOpen=false; autoSniping=false; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
+  if event=="AUCTION_HOUSE_SHOW" then
+    ahIsOpen=true
+    LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
+  elseif event=="AUCTION_HOUSE_CLOSED" then
+    ahIsOpen=false
+    autoSniping=false; autoSnipingStartedAt=0; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="AUCTION_HOUSE_AUCTION_CREATED" then
     if pendingFishingPost then
       local posted=pendingFishingPost
@@ -1463,7 +1598,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       pendingFishingPost=nil
       fishingSearchPaused=false
       state="IDLE"
-      if autoSniping then autoNextScanAt=GetTime() end
       Say("放饵失败：服务器未能完成上架。","error")
     end
   elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then
@@ -1480,19 +1614,20 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     -- 只有本插件当前发起的搜索（WAIT_RESULTS）才处理结果，避免接管其他页面的搜索。
     if id and state=="WAIT_RESULTS" then
       activeItemID=tonumber(id)
+      -- 不输出每轮搜索返回计时，保留购买阶段的详细计时。
       local selected=SelectedItem()
       if selected and tonumber(selected.itemID)==tonumber(id) then
         local minQuantity=(autoSniping and DB.autoMinQuantity2) and 2 or nil
         local cap=PriceCap(selected)
-        -- 分开读取全局最低价与符合购买数量限制的最低价；数量限制不能阻止低数量挂单触发绿色提醒。
-        local detectedBest=Cheapest(id,nil)
+        -- 只扫描一次，始终锁定全局最低价；数量限制只判断最低价这一档是否满足，不寻找次低价。
+        local detectedBest,why=Cheapest(id,nil)
         -- 每一轮只处理本轮返回的搜索结果；不因上一轮报价失败而拦截相同最低价。
-        local best,why=Cheapest(id,minQuantity)
-        if best and not autoSniping then
-          Say(tostring(selected.name or ItemName(id)).."｜当前最低价："..Money(best.unitPrice).."/个｜数量："..tostring(best.quantity))
-        elseif not best and not autoSniping then
-          Say(tostring(selected.name or ItemName(id)).."｜当前最低价：暂无有效挂单｜数量：0")
+        local best=detectedBest
+        if minQuantity and best and best.quantity<minQuantity then
+          best=nil
+          why="最低价挂单数量不足限购要求（至少 "..minQuantity.." 个）"
         end
+        -- 搜索结果不再逐轮输出价格日志；符合条件的低价提醒仍保留。
         if best and cap>0 and best.unitPrice<cap then
           state,stateStarted="READY",GetTime()
           local foundAt=GetTime()
@@ -1507,6 +1642,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             itemName=selected.name or ItemName(id),
             foundAt=foundAt,
             searchStartedAt=searchStartedAt,
+            searchSentAt=searchSentAt or searchStartedAt,
             searchDuration=math.max(0,foundAt-searchStartedAt),
             searchSequence=searchSequence,
             searchResultEvent=event,
@@ -1514,14 +1650,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             tolerancePercent=autoTolerancePercent
           }
           local message
-          if autoSniping then
-            message="低价："..tostring(selected.name or ItemName(id)).." "..Money(best.unitPrice).."/个；买 "..requestQuantity.."/"..visibleQuantity.." 个。右键购买。"
-          else
-            message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
-          end
+          message="发现符合条件的低价！"..tostring(selected.name or ItemName(id)).."：最低 "..Money(best.unitPrice).."/个，搜索可见数量 "..tostring(visibleQuantity).."，本次请求 "..tostring(requestQuantity).." 个（收割 "..autoHarvestNumerator.."/4），最高限价 "..Money(cap).."，报价容忍上限 "..Money(TraditionalQuoteLimit(cap)).."（+"..autoTolerancePercent.."%)。请立即右键购买。"
           if StartTitleAlert then
-            local alertQuantity=detectedBest and tonumber(detectedBest.quantity) or visibleQuantity
-            StartTitleAlert(alertQuantity<2)
+            -- 发现符合条件的低价商品，一律将标题变红；购买仍必须由玩家右击触发。
+            StartTitleAlert(false)
           end
           -- 候选和 READY 状态已先写入；提醒优先播放声音，再显示屏幕警告，最后发送聊天文字。
           if PlaySound then
@@ -1532,12 +1664,13 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             pcall(RaidNotice_AddMessage,RaidWarningFrame,message,ChatTypeInfo.RAID_WARNING)
           end
           Say(message)
+          -- 不在搜索结果事件中购买；等待玩家真实右击，由 Hotkey -> Buy -> Start 触发购买。
         else
           local reason
           if best then
-            reason="最低单价 "..Money(best.unitPrice).." 不低于最高限价 "..Money(cap).."；没有符合条件的低价商品，下一次右键继续搜索。"
+            reason="最低单价 "..Money(best.unitPrice).." 不低于最高限价 "..Money(cap).."；本次没有发现符合条件的低价商品。"
           else
-            reason=(why or "没有有效挂单").."；没有符合条件的低价商品，下一次右键继续搜索。"
+            reason=(why or "没有有效挂单").."；本次没有发现符合条件的低价商品。"
           end
           -- 数量限制开启时，若全局最低价是数量不足 2 个的低价挂单，
           -- 不创建购买候选，但保留绿色标题提醒，明确提示本次不会购买。
@@ -1548,9 +1681,11 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             and detectedBest.unitPrice<cap
           if lowQuantityAlert then
             Reset()
+            if autoSniping then TryAutoSearch() end
 
           elseif autoSniping then
             Reset()
+            TryAutoSearch()
           else
             Reset(reason)
           end
@@ -1560,12 +1695,20 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
-    
+    if autoCycleCooldownActive then
+      if state=="BUYING" then
+        purchaseSearchPaused=false
+        Reset()
+      end
+      return
+    end
     if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
-    if not unit or not total then RefreshAfterPurchaseFailure(candidate.itemID,"报价无效"); return end
-    local quoteDelay=math.max(0,GetTime()-(tonumber(candidate.buyStartedAt) or GetTime()))
+    if not unit or not total then RefreshAfterPurchaseFailure("报价无效"); return end
+    local quoteAt=GetTime()
+    candidate.quoteAt=quoteAt
+    local quoteDelay=math.max(0,quoteAt-(tonumber(candidate.buyStartedAt) or quoteAt))
     quote={unitPrice=unit,totalPrice=total,responseTime=quoteDelay}
     local old=candidate
     local quoteLimit=old.brute and tonumber(old.cap) or TraditionalQuoteLimit(old.cap,old.tolerancePercent)
@@ -1578,23 +1721,24 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         local searchedPrice=tonumber(old.listedUnitPrice) or 0
         local searchDelay=tonumber(old.searchDuration) or 0
         if autoSniping then
-          msg="报价失败：服务器 "..Money(unit).."/个；搜索 "..string.format("%.2f",searchDelay).." 秒，购买 "..string.format("%.2f",quoteDelay).." 秒。已取消，继续搜索。"
+          msg="报价失败：服务器 "..Money(unit).."/个；已取消，继续搜索。\n"..PurchaseTimingText(old,quoteAt)
         else
-          msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消并立即重搜。"
+          msg="报价超限：搜索最低 "..Money(searchedPrice).."/个，服务器报价 "..Money(unit).."/个；本次已取消。\n"..PurchaseTimingText(old,quoteAt)
         end
       end
-      RefreshAfterPurchaseFailure(old.itemID,msg)
+      RefreshAfterPurchaseFailure(msg,false)
       return
     end
     state,stateStarted="CONFIRMING",GetTime()
-    local failedItemID=candidate.itemID
+      candidate.confirmCallAt=GetTime()
+    candidate.confirmSentAt=nil
+    if autoCycleCooldownActive then Reset(); return end
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
-    if not ok then RefreshAfterPurchaseFailure(failedItemID,candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
+    if not ok then RefreshAfterPurchaseFailure(candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
-    
     if state=="BUYING" and candidate then
-      RefreshAfterPurchaseFailure(candidate.itemID,candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废并刷新。"))
+      RefreshAfterPurchaseFailure(candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废。" ))
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
     -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
@@ -1602,9 +1746,12 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local id,qty=candidate.itemID,candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
+      local resultAt=GetTime()
       Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
+      Say(PurchaseTimingText(candidate,resultAt),"success")
       purchaseSearchPaused=false
       Reset()
+      if autoSniping then TryAutoSearch() end
     end
   elseif event=="COMMODITY_PURCHASED" then
     local id,qty=...
@@ -1612,22 +1759,69 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       qty=tonumber(qty) or candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
+      local resultAt=GetTime()
       Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
+      Say(PurchaseTimingText(candidate,resultAt),"success")
       purchaseSearchPaused=false
       Reset()
+      if autoSniping then TryAutoSearch() end
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
-    
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
-      RefreshAfterPurchaseFailure(candidate.itemID,"商品可能已被抢先买走",true)
+      local timing=PurchaseTimingText(candidate,GetTime())
+      RefreshAfterPurchaseFailure("商品可能已被抢先买走\n"..timing,true)
     end
-  -- AUCTION_HOUSE_SHOW_ERROR 是通用界面事件，不用于重置狙击状态；搜索超时由 OnUpdate 处理。
   end
 end)
 ADDON:SetScript("OnUpdate",function(_,elapsed)
-  if not HasValidLicense() then Bind(false); return end
+  if not HasValidLicense() then
+    Bind(false); return
+  end
   searchPollElapsed=searchPollElapsed+(elapsed or 0)
+  local now=GetTime()
+  if autoSearchDelayUntil>0 and now>=autoSearchDelayUntil then
+    autoSearchDelayUntil=0
+    if autoSniping and ahIsOpen and state=="IDLE" then TryAutoSearch() end
+  end
+  if autoCycleCooldownActive then
+    local remaining=math.max(0,math.ceil(autoCycleCooldownUntil-now))
+    if remaining~=autoCycleCooldownDisplay then
+      autoCycleCooldownDisplay=remaining
+      UpdateAutoControls()
+    end
+    if now>=autoCycleCooldownUntil then
+      autoCycleCooldownActive=false
+      autoCycleCooldownUntil=0
+      autoCycleCooldownDisplay=-1
+      if autoSniping and ahIsOpen then
+        autoSnipingStartedAt=now
+        Say("230秒CD结束，自动搜索恢复；新一轮600秒计时开始。","success")
+        UpdateAutoControls()
+        TryAutoSearch()
+      else
+        UpdateAutoControls()
+        Say("230秒CD结束。")
+      end
+    end
+  elseif autoSniping and autoSnipingStartedAt>0 and now-autoSnipingStartedAt>=AUTO_RUN_SECONDS then
+    autoRunCountdownDisplay=-1
+    autoCycleCooldownActive=true
+    autoCycleCooldownUntil=now+AUTO_COOLDOWN_SECONDS
+    autoCycleCooldownDisplay=-1
+    if state=="WAIT_RESULTS" or state=="READY" or state=="BUYING" then
+      Reset()
+      purchaseSearchPaused=false
+    end
+    UpdateAutoControls()
+    Say("自动搜索已运行600秒，进入230秒CD；期间暂停所有插件拍卖行请求。","warning")
+  elseif autoSniping and autoSnipingStartedAt>0 then
+    local remaining=math.max(0,math.ceil(AUTO_RUN_SECONDS-(now-autoSnipingStartedAt)))
+    if remaining~=autoRunCountdownDisplay then
+      autoRunCountdownDisplay=remaining
+      UpdateAutoControls()
+    end
+  end
   if searchPollElapsed>=0.20 then
     searchPollElapsed=0
     if ahIsOpen then SyncSearchItem() end
@@ -1639,48 +1833,39 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     cleanupUntil=0
     purchaseSearchPaused=false
     stateStarted=0
-    local itemID=cleanupItemID
-    cleanupItemID=nil
     if cleanupWasBrute then
       state="BRUTE_READY"
     else
       state="IDLE"
-      if ahIsOpen and itemID then SearchAuctionItem(itemID,true) end
+      if autoSniping then TryAutoSearch() end
     end
     cleanupWasBrute=false
   end
-  if autoSniping and ahIsOpen and not fishingSearchPaused and not purchaseSearchPaused and state=="IDLE" and GetTime()>=autoNextScanAt then
-    local selected=SelectedItem()
-    if not selected then
-      StopAutoSniping("自动搜索已停止：当前没有选中的目标。")
-    elseif PriceCap(selected)<=0 then
-      StopAutoSniping("自动搜索已停止：当前目标最高单价为 0，请先设置限价。")
-    else
-      SearchAuctionItem(selected.itemID,true)
-    end
-  end
+  -- 自动搜索只由 Ready 事件驱动。
   if pendingFishingPost and GetTime()-(pendingFishingPost.startedAt or 0)>8 then
-    local pending=pendingFishingPost
     pendingFishingPost=nil
     fishingSearchPaused=false
     state="IDLE"
-    if autoSniping then autoNextScanAt=GetTime() end
     Say("放饵请求已发出，但暂未收到服务器成功事件；请查看我的拍卖确认是否上架。","error")
   end
   if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>4.0 then
     -- 搜索请求等待 4 秒仍无结果时作废本轮，兼容服务器响应稍慢的情况。
-    if autoSniping then Reset(nil,nil,true) else Reset("搜索超时，本轮作废，请重新搜索。","error",true) end
-  elseif state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
-    -- 候选过期只清除本地缓存，不额外发起搜索；自动模式按原间隔继续扫描。
     if autoSniping then
       Reset()
+      TryAutoSearch()
     else
-      Reset("低价结果已过期（超过 1.5 秒），请重新搜索。","error")
+      Reset("搜索超时，本轮作废；可等待自动搜索或重新投饵。","error")
+    end
+  elseif state=="READY" and stateStarted>0 and GetTime()-stateStarted>1.5 then
+    -- 候选过期后清除本地缓存；自动搜索模式立即尝试下一轮，仍受 Ready gate 约束。
+    if autoSniping then
+      Reset()
+      TryAutoSearch()
+    else
+      Reset("低价结果已过期（超过 1.5 秒），请等待自动搜索或重新投饵。","error")
     end
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>5 then
-    
-    local failedItemID=candidate and candidate.itemID
-    RefreshAfterPurchaseFailure(failedItemID,candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废并刷新。"))
+    RefreshAfterPurchaseFailure(candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废。" ))
   end
 end)
 SLASH_AHLS1="/ahsniper"
