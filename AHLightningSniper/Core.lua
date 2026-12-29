@@ -30,6 +30,7 @@ end
 if tonumber(DB.soundVolume) and type(SetCVar)=="function" then SetCVar("Sound_SFXVolume", tostring(math.max(0, math.min(100, tonumber(DB.soundVolume))) / 100)) end
 local state, activeItemID, candidate, quote = "IDLE", nil, nil, nil
 local StartTitleAlert, StopTitleAlert
+local StartSniperCountdown, StopSniperCountdown
 local autoSniping = false
 local autoSnipingStartedAt=0
 local autoPurchaseCount=0
@@ -365,6 +366,7 @@ local function ItemIcon(id)
 end
 local function Reset(msg,kind)
   if StopTitleAlert then StopTitleAlert() end
+  if StopSniperCountdown then StopSniperCountdown() end
   state,activeItemID,candidate,quote="IDLE",nil,nil,nil; stateStarted=0
   if msg then Say(msg,kind) end
 end
@@ -714,6 +716,7 @@ local function Buy(selected)
   state,stateStarted="BUYING",requestAt
   local requestItemID,requestQuantity=candidate.itemID,candidate.quantity
   if StopTitleAlert then StopTitleAlert() end
+  if StopSniperCountdown then StopSniperCountdown() end
   candidate.rightClickAt=requestAt
   candidate.buyStartedAt=GetTime()
   if autoSniping then
@@ -764,6 +767,7 @@ local function StartBrutePurchase(selected)
   state,stateStarted="BUYING",GetTime()
     
   if StopTitleAlert then StopTitleAlert() end
+  if StopSniperCountdown then StopSniperCountdown() end
   candidate.buyStartedAt=GetTime()
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
   if not ok then
@@ -996,6 +1000,73 @@ StartTitleAlert=function(isSingle)
     titleBar:SetVertexColor(0.95,0.035,0.025,1)
     title:SetText(redAlertTitleText)
   end
+end
+
+-- 复用一个非阻塞式浮动狙击提示；只在符合条件的候选出现时启动 1 秒计时。
+local sniperAlert=CreateFrame("Frame","AHLightningSniperCountdownAlert",UIParent)
+sniperAlert:SetSize(470,142)
+sniperAlert:SetFrameStrata("DIALOG")
+sniperAlert:SetFrameLevel(panel:GetFrameLevel()+20)
+sniperAlert:SetClampedToScreen(true)
+sniperAlert:EnableMouse(false)
+sniperAlert:Hide()
+if sniperAlert.SetBackdrop then
+  sniperAlert:SetBackdrop({
+    bgFile="Interface\\\Tooltips\\\UI-Tooltip-Background",
+    edgeFile="Interface\\\Tooltips\\\UI-Tooltip-Border",
+    tile=true,tileSize=16,edgeSize=16,
+    insets={left=4,right=4,top=4,bottom=4}
+  })
+  sniperAlert:SetBackdropColor(0.008,0.006,0.003,0.97)
+  sniperAlert:SetBackdropBorderColor(0.95,0.62,0.12,1)
+end
+local alertTitle=sniperAlert:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
+alertTitle:SetPoint("TOP",sniperAlert,"TOP",0,-18)
+alertTitle:SetText("|cffffd45c发现符合条件的低价商品！|r")
+local alertItem=sniperAlert:CreateFontString(nil,"OVERLAY","GameFontHighlightLarge")
+alertItem:SetPoint("TOP",alertTitle,"BOTTOM",0,-8)
+alertItem:SetWidth(430)
+alertItem:SetWordWrap(false)
+local alertTrack=CreateFrame("Frame",nil,sniperAlert)
+alertTrack:SetSize(420,22)
+alertTrack:SetPoint("TOP",alertItem,"BOTTOM",0,-14)
+local alertTrackBG=alertTrack:CreateTexture(nil,"BACKGROUND")
+alertTrackBG:SetAllPoints(alertTrack)
+alertTrackBG:SetColorTexture(0.06,0.06,0.06,1)
+local alertFill=alertTrack:CreateTexture(nil,"ARTWORK")
+alertFill:SetPoint("LEFT",alertTrack,"LEFT",0,0)
+alertFill:SetSize(420,22)
+alertFill:SetColorTexture(0.05,0.82,0.12,1)
+local alertMarker=alertTrack:CreateTexture(nil,"OVERLAY")
+alertMarker:SetColorTexture(1,0.78,0.08,1)
+alertMarker:SetSize(4,30)
+alertMarker:SetPoint("CENTER",alertTrack,"LEFT",84,0)
+local alertMarkerText=sniperAlert:CreateFontString(nil,"OVERLAY","GameFontNormal")
+alertMarkerText:SetPoint("TOP",alertTrack,"BOTTOM",0,-7)
+alertMarkerText:SetText("|cffffd45c最佳点击点：剩余 0.20 秒|r")
+local alertCountdown=sniperAlert:CreateFontString(nil,"OVERLAY","GameFontNormalLarge")
+alertCountdown:SetPoint("RIGHT",alertTrack,"RIGHT",-8,0)
+alertCountdown:SetText("|cffffffff1.00 秒|r")
+
+StopSniperCountdown=function()
+  sniperAlert:SetScript("OnUpdate",nil)
+  sniperAlert:Hide()
+end
+StartSniperCountdown=function(itemName)
+  local duration=1.0
+  local started=GetTime()
+  alertItem:SetText("|cff33ff66"..tostring(itemName or "低价商品").."|r")
+  alertFill:SetWidth(420)
+  alertCountdown:SetText("|cffffffff1.00 秒|r")
+  sniperAlert:ClearAllPoints()
+  sniperAlert:SetPoint("CENTER",panel,"CENTER",0,0)
+  sniperAlert:Show()
+  sniperAlert:SetScript("OnUpdate",function(self)
+    local remaining=math.max(0,duration-(GetTime()-started))
+    alertFill:SetWidth(420*remaining/duration)
+    alertCountdown:SetText(string.format("|cffffffff%.2f 秒|r",remaining))
+    if remaining<=0 then StopSniperCountdown() end
+  end)
 end
 
 local divider=panel:CreateTexture(nil,"ARTWORK")
@@ -1664,6 +1735,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
             -- 发现符合条件的低价商品，一律将标题变红；购买仍必须由玩家右击触发。
             StartTitleAlert(false)
           end
+          if StartSniperCountdown then StartSniperCountdown(candidate.itemName) end
           -- 候选和 READY 状态已先写入；提醒优先播放声音，再显示屏幕警告，最后发送聊天文字。
           if PlaySound then
             local sound=(SOUNDKIT and (SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3)) or 8959
