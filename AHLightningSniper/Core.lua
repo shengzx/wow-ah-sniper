@@ -57,6 +57,9 @@ local autoSearchPauseUntil=0
 local AUTO_SEARCH_SLOW_LIMIT=0.5
 local AUTO_SEARCH_SLOW_MAX=3
 local AUTO_SEARCH_PAUSE_SECONDS=60
+local function IsGlobalCooldownActive()
+  return autoSearchPauseUntil>0 and GetTime()<autoSearchPauseUntil
+end
 local cleanupWasBrute=false
 local CLEANUP_DELAY=0.8
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
@@ -556,7 +559,7 @@ end
 local TryAutoSearch
 local StopAutoSniping
 local function SearchAuctionItem(itemID,forSniping)
-  if purchaseSearchPaused then return false end
+  if purchaseSearchPaused or IsGlobalCooldownActive() then return false end
   local now=GetTime()
   if lastSearchSentAt>0 and now-lastSearchSentAt<SEARCH_INTERVAL then return false end
   local api=C_AuctionHouse
@@ -687,6 +690,7 @@ local function RefreshAfterPurchaseFailure(message,shouldCleanup)
   end
 end
 local function Buy(selected)
+  if IsGlobalCooldownActive() then return end
   if not selected then Reset("当前没有选中的狙击目标。","error"); return end
   if not candidate or state~="READY" then
     Reset("当前没有可用的低价候选，请等待自动搜索或重新投饵。","error")
@@ -746,6 +750,7 @@ local function Buy(selected)
   if not autoSniping then Say("已请求购买 "..ItemName(requestItemID).." ×"..requestQuantity.."，正在核对服务器报价。") end
 end
 local function StartBrutePurchase(selected)
+  if IsGlobalCooldownActive() then return end
   if state=="CLEANING" then Say("清理尚未结束，暂不接受下一轮购买。","error"); return end
   if state=="BUYING" or state=="CONFIRMING" then Say("上一笔购买仍在处理中，忽略本次滚轮请求。","info"); return end
   if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
@@ -777,6 +782,8 @@ local function StartBrutePurchase(selected)
   end
 end
 local function Hotkey()
+  -- 全局异常冷却期间，任何购买入口均停止。
+  if IsGlobalCooldownActive() then return end
   -- 无效右击在入口立即结束：不查授权、不扫描清单、不输出消息，也不触发购买请求。
   if bruteMode or not ahIsOpen then return end
   if state~="READY" or type(candidate)~="table" then return end
@@ -789,6 +796,8 @@ end
 local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
 key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
 local function BruteWheelPurchase()
+  -- 全局异常冷却期间，滚轮购买也必须停止，且不能先 Reset 当前流程。
+  if IsGlobalCooldownActive() then return end
   -- 第一层只做常量/状态过滤；无效滚轮不查授权、不扫描清单、不调用购买 API。
   if not bruteMode or not ahIsOpen then return end
   if autoSniping and (state=="WAIT_RESULTS" or state=="READY") then Reset() end
@@ -1298,8 +1307,8 @@ end)
 -- 自动狙击模式：只在客户端 Ready 恢复事件后搜索，发现符合条件的低价后立即发起 Start。
 local function UpdateAutoControls()
   if autoButton then
-    if autoSniping and autoSearchPauseUntil>GetTime() then
-      autoButton:SetText("异常暂停 "..math.max(0,math.ceil(autoSearchPauseUntil-GetTime())).."秒（点击停止）")
+    if IsGlobalCooldownActive() then
+      autoButton:SetText("全局冷却 "..math.max(0,math.ceil(autoSearchPauseUntil-GetTime())).."秒")
     else
       autoButton:SetText(autoSniping and "停止自动搜索" or "自动搜索")
     end
@@ -1307,13 +1316,15 @@ local function UpdateAutoControls()
 end
 StopAutoSniping=function(message)
   autoSniping=false
-  autoSearchPauseUntil=0
-  autoSearchSlowCount=0
   if state=="WAIT_RESULTS" or state=="READY" then Reset() end
   UpdateAutoControls()
   if message then Say(message) end
 end
 local function StartAutoSniping()
+  if IsGlobalCooldownActive() then
+    Say("插件处于全局异常冷却中，暂不可查询或购买。","warning")
+    return
+  end
   local selected=SelectedItem()
   if not selected then Say("请先在狙击清单中选中一个目标。"); return end
   if PriceCap(selected)<=0 then Say("请先为当前目标设置大于 0 的最高单价。"); return end
