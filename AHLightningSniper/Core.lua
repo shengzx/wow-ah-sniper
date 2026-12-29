@@ -1323,6 +1323,35 @@ StopAutoSniping=function(message)
   UpdateAutoControls()
   if message then Say(message) end
 end
+local function TrySearchIntervalTest()
+  if not searchIntervalTestActive or searchIntervalTestAwaitingSend
+    or not ahIsOpen or ReadThrottleReady()~=true then return false end
+  local selected=SelectedItem()
+  if not selected then
+    searchIntervalTestActive=false
+    searchIntervalTestButton:SetText("搜索间隔测试")
+    Say("搜索间隔测试停止：已没有选中的测试目标。","error")
+    return false
+  end
+  local okKey,itemKey=pcall(C_AuctionHouse.MakeItemKey,tonumber(selected.itemID))
+  if not okKey or not itemKey then
+    searchIntervalTestActive=false
+    searchIntervalTestButton:SetText("搜索间隔测试")
+    Say("搜索间隔测试停止：创建物品搜索键失败 "..tostring(itemKey),"error")
+    return false
+  end
+  searchIntervalTestElapsed=0
+  searchIntervalTestAwaitingSend=true
+  local ok,err=pcall(C_AuctionHouse.SendSearchQuery,itemKey,{},false)
+  if not ok then
+    searchIntervalTestAwaitingSend=false
+    searchIntervalTestActive=false
+    searchIntervalTestButton:SetText("搜索间隔测试")
+    Say("搜索间隔测试停止：搜索请求调用失败 "..tostring(err),"error")
+    return false
+  end
+  return true
+end
 local function StartAutoSniping()
   if autoCycleCooldownActive then
     Say("仍在全局CD中，剩余 "..math.max(0,math.ceil(autoCycleCooldownUntil-GetTime())).." 秒。","error")
@@ -1693,6 +1722,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     return
   end
   if event=="AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
+    if searchIntervalTestActive then TrySearchIntervalTest() end
     if autoSniping then TryAutoSearch() end
     return
   end
@@ -1917,30 +1947,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     searchIntervalTestElapsed=searchIntervalTestElapsed+(elapsed or 0)
     if searchIntervalTestElapsed>=SEARCH_INTERVAL_TEST_TARGET then
       searchIntervalTestElapsed=searchIntervalTestElapsed-SEARCH_INTERVAL_TEST_TARGET
-      if not searchIntervalTestAwaitingSend and ReadThrottleReady()==true then
-        local selected=SelectedItem()
-        if not selected then
-          searchIntervalTestActive=false
-          searchIntervalTestButton:SetText("搜索间隔测试")
-          Say("搜索间隔测试停止：已没有选中的测试目标。","error")
-        else
-          local okKey,itemKey=pcall(C_AuctionHouse.MakeItemKey,tonumber(selected.itemID))
-          if okKey and itemKey then
-            searchIntervalTestAwaitingSend=true
-            local ok,err=pcall(C_AuctionHouse.SendSearchQuery,itemKey,{},false)
-            if not ok then
-              searchIntervalTestAwaitingSend=false
-              searchIntervalTestActive=false
-              searchIntervalTestButton:SetText("搜索间隔测试")
-              Say("搜索间隔测试停止：搜索请求调用失败 "..tostring(err),"error")
-            end
-          else
-            searchIntervalTestActive=false
-            searchIntervalTestButton:SetText("搜索间隔测试")
-            Say("搜索间隔测试停止：创建物品搜索键失败 "..tostring(itemKey),"error")
-          end
-        end
-      end
+      TrySearchIntervalTest()
     end
   end
   if autoSearchDelayUntil>0 and now>=autoSearchDelayUntil then
