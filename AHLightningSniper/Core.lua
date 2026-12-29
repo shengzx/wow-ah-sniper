@@ -678,7 +678,10 @@ local function RefreshAfterPurchaseFailure(message,shouldCleanup)
     state,activeItemID,candidate,quote="BRUTE_READY",nil,nil,nil
     stateStarted=0
     if message then Say(message,"error") end
-    if autoSniping then TryAutoSearch() end
+    if autoSniping then
+      state="IDLE"
+      TryAutoSearch()
+    end
   else
     Reset(message,"error")
   end
@@ -1913,7 +1916,10 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     stateStarted=0
     if cleanupWasBrute then
       state="BRUTE_READY"
-      if autoSniping then TryAutoSearch() end
+      if autoSniping then
+        state="IDLE"
+        TryAutoSearch()
+      end
     else
       state="IDLE"
       if autoSniping then TryAutoSearch() end
