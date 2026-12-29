@@ -55,14 +55,8 @@ local lastSearchSentAt=0
 local lastStartSentAt=0
 local autoSearchDelayUntil=0
 local SEARCH_INTERVAL=0.3
--- 独立的搜索间隔测试：每 0.15 秒尝试一次，只在客户端 Ready 时发送。
-local searchIntervalTestActive=false
-local searchIntervalTestElapsed=0
-local searchIntervalTestAwaitingSend=false
-local searchIntervalTestLastSentAt=nil
-local searchIntervalTestSendCount=0
-local searchIntervalTestButton=nil
-local SEARCH_INTERVAL_TEST_TARGET=0.15
+-- 自动搜索最近一次实际发送时间，用于统计真实发送间隔。
+local autoSearchLastActualSentAt=nil
 local cleanupWasBrute=false
 local CLEANUP_DELAY=0.8
 local bruteQuantity=tonumber(DB.bruteQuantity) or 3
@@ -1323,40 +1317,7 @@ StopAutoSniping=function(message)
   UpdateAutoControls()
   if message then Say(message) end
 end
-local function TrySearchIntervalTest()
-  if not searchIntervalTestActive or searchIntervalTestAwaitingSend
-    or not ahIsOpen or ReadThrottleReady()~=true then return false end
-  local selected=SelectedItem()
-  if not selected then
-    searchIntervalTestActive=false
-    searchIntervalTestButton:SetText("搜索间隔测试")
-    Say("搜索间隔测试停止：已没有选中的测试目标。","error")
-    return false
-  end
-  local okKey,itemKey=pcall(C_AuctionHouse.MakeItemKey,tonumber(selected.itemID))
-  if not okKey or not itemKey then
-    searchIntervalTestActive=false
-    searchIntervalTestButton:SetText("搜索间隔测试")
-    Say("搜索间隔测试停止：创建物品搜索键失败 "..tostring(itemKey),"error")
-    return false
-  end
-  searchIntervalTestElapsed=0
-  searchIntervalTestAwaitingSend=true
-  local ok,err=pcall(C_AuctionHouse.SendSearchQuery,itemKey,{},false)
-  if not ok then
-    searchIntervalTestAwaitingSend=false
-    searchIntervalTestActive=false
-    searchIntervalTestButton:SetText("搜索间隔测试")
-    Say("搜索间隔测试停止：搜索请求调用失败 "..tostring(err),"error")
-    return false
-  end
-  return true
-end
 local function StartAutoSniping()
-  if searchIntervalTestActive then
-    Say("请先停止搜索间隔测试，再启动自动搜索。","error")
-    return
-  end
   if autoCycleCooldownActive then
     Say("仍在全局CD中，剩余 "..math.max(0,math.ceil(autoCycleCooldownUntil-GetTime())).." 秒。","error")
     return
@@ -1367,6 +1328,7 @@ local function StartAutoSniping()
   if PriceCap(selected)<=0 then Say("请先为当前目标设置大于 0 的最高单价。"); return end
   if not ahIsOpen then Say("请先打开拍卖行。"); return end
   autoSniping=true
+  autoSearchLastActualSentAt=nil
   autoSnipingStartedAt=GetTime()
   autoRunCountdownDisplay=-1
   autoPurchaseCount=0
@@ -1380,39 +1342,6 @@ autoButton:SetSize(165,27)
 autoButton:SetPoint("TOPLEFT",panel,"TOPLEFT",390,-358)
 autoButton:SetScript("OnClick",function()
   if autoSniping then StopAutoSniping("自动搜索已停止。") else StartAutoSniping() end
-end)
-searchIntervalTestButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-searchIntervalTestButton:SetSize(150,27)
-searchIntervalTestButton:SetPoint("TOPLEFT",panel,"TOPLEFT",390,-390)
-searchIntervalTestButton:SetText("搜索间隔测试")
-searchIntervalTestButton:SetScript("OnClick",function(self)
-  if searchIntervalTestActive then
-    searchIntervalTestActive=false
-    searchIntervalTestAwaitingSend=false
-    self:SetText("搜索间隔测试")
-    Say("搜索间隔测试已停止｜实际发送次数："..searchIntervalTestSendCount.."。","info")
-    return
-  end
-  local selected=SelectedItem()
-  if not ahIsOpen then Say("请先打开拍卖行。","error"); return end
-  if not selected then Say("请先在狙击清单中选中一个测试目标。","error"); return end
-  if autoSniping or state~="IDLE" or purchaseSearchPaused or fishingSearchPaused then
-    Say("当前狙击/购买流程正在运行，请先停止并回到空闲状态再测试。","error")
-    return
-  end
-  if type(C_AuctionHouse)~="table"
-    or type(C_AuctionHouse.MakeItemKey)~="function"
-    or type(C_AuctionHouse.SendSearchQuery)~="function" then
-    Say("当前客户端没有可用的原生拍卖行搜索 API。","error")
-    return
-  end
-  searchIntervalTestActive=true
-  searchIntervalTestElapsed=0
-  searchIntervalTestAwaitingSend=false
-  searchIntervalTestLastSentAt=nil
-  searchIntervalTestSendCount=0
-  self:SetText("停止间隔测试")
-  Say("搜索间隔测试开始｜目标间隔 0.15 秒｜目标："..tostring(selected.name or ItemName(selected.itemID)).."｜仅搜索，不购买。")
 end)
 UpdateAutoControls()
 -- 传统自动模式参数：收割比例与服务器报价容忍比例，均按账号保存。
@@ -1702,18 +1631,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
     local sentAt=GetTime()
-    if searchIntervalTestActive and searchIntervalTestAwaitingSend then
-      searchIntervalTestAwaitingSend=false
-      searchIntervalTestSendCount=searchIntervalTestSendCount+1
-      if searchIntervalTestLastSentAt then
-        local actualInterval=sentAt-searchIntervalTestLastSentAt
-        Say(string.format("搜索间隔测试｜第 %d 次实际发送｜实际间隔：%.3f 秒",searchIntervalTestSendCount,actualInterval),"info")
-      else
-        Say("搜索间隔测试｜第 1 次实际发送｜尚无上一次发送时间，开始计时。","info")
-      end
-      searchIntervalTestLastSentAt=sentAt
-      return
-    end
     if state=="BUYING" and candidate and not candidate.startSentAt then
       candidate.startSentAt=sentAt
       lastStartSentAt=sentAt
@@ -1722,11 +1639,17 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       candidate.confirmSentAt=sentAt
     elseif state=="WAIT_RESULTS" and autoSniping and searchSentAt==nil then
       searchSentAt=sentAt
+      if autoSearchLastActualSentAt then
+        local actualInterval=sentAt-autoSearchLastActualSentAt
+        Say(string.format("自动搜索实际发送间隔｜%.3f 秒",actualInterval),"info")
+      else
+        Say("自动搜索实际发送间隔｜首次实际发送，开始计时。","info")
+      end
+      autoSearchLastActualSentAt=sentAt
     end
     return
   end
   if event=="AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
-    if searchIntervalTestActive then TrySearchIntervalTest() end
     if autoSniping then TryAutoSearch() end
     return
   end
@@ -1743,9 +1666,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then
     ahIsOpen=false
-    searchIntervalTestActive=false
-    searchIntervalTestAwaitingSend=false
-    if searchIntervalTestButton then searchIntervalTestButton:SetText("搜索间隔测试") end
     autoSniping=false; autoSnipingStartedAt=0; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="AUCTION_HOUSE_AUCTION_CREATED" then
     if pendingFishingPost then
@@ -1947,13 +1867,6 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   end
   searchPollElapsed=searchPollElapsed+(elapsed or 0)
   local now=GetTime()
-  if searchIntervalTestActive then
-    searchIntervalTestElapsed=searchIntervalTestElapsed+(elapsed or 0)
-    if searchIntervalTestElapsed>=SEARCH_INTERVAL_TEST_TARGET then
-      searchIntervalTestElapsed=searchIntervalTestElapsed-SEARCH_INTERVAL_TEST_TARGET
-      TrySearchIntervalTest()
-    end
-  end
   if autoSearchDelayUntil>0 and now>=autoSearchDelayUntil then
     autoSearchDelayUntil=0
     if autoSniping and ahIsOpen and state=="IDLE" then TryAutoSearch() end
