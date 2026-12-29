@@ -1709,6 +1709,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then
     ahIsOpen=false
+    searchIntervalTestActive=false
+    searchIntervalTestAwaitingSend=false
+    if searchIntervalTestButton then searchIntervalTestButton:SetText("搜索间隔测试") end
     autoSniping=false; autoSnipingStartedAt=0; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="AUCTION_HOUSE_AUCTION_CREATED" then
     if pendingFishingPost then
