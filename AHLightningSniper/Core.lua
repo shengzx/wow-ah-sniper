@@ -1675,7 +1675,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     LoadDB(false); Refresh(); Say("狙击清单已加载："..#DB.items.." 项。")
   elseif event=="AUCTION_HOUSE_CLOSED" then
     ahIsOpen=false
-    autoSniping=false; autoSearchPauseUntil=0; autoSearchSlowCount=0; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
+    autoSniping=false; purchaseSearchPaused=false; UpdateAutoControls(); panel:Hide(); Bind(false); Reset()
   elseif event=="AUCTION_HOUSE_AUCTION_CREATED" then
     if pendingFishingPost then
       local posted=pendingFishingPost
@@ -1721,7 +1721,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
           if autoSearchSlowCount>=AUTO_SEARCH_SLOW_MAX then
             autoSearchPauseUntil=GetTime()+AUTO_SEARCH_PAUSE_SECONDS
             UpdateAutoControls()
-            Say("连续 3 次搜索耗时超过 0.5 秒，自动搜索暂停 60 秒。","warning")
+            Say("连续 3 次搜索耗时超过 0.5 秒，插件进入全局 60 秒冷却：查询和购买全部暂停。","warning")
           else
             TryAutoSearch()
           end
@@ -1889,12 +1889,12 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     autoSearchDelayUntil=0
     if autoSniping and ahIsOpen and state=="IDLE" then TryAutoSearch() end
   end
-  if autoSniping and autoSearchPauseUntil>0 then
+  if autoSearchPauseUntil>0 then
     if now>=autoSearchPauseUntil then
       autoSearchPauseUntil=0
       autoSearchSlowCount=0
       UpdateAutoControls()
-      Say("60 秒异常暂停结束，自动搜索恢复。","success")
+      Say("全局 60 秒异常冷却结束；自动搜索（若已开启）恢复。","success")
       TryAutoSearch()
     else
       UpdateAutoControls()
@@ -1909,7 +1909,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     if autoSearchSlowCount>=AUTO_SEARCH_SLOW_MAX then
       autoSearchPauseUntil=now+AUTO_SEARCH_PAUSE_SECONDS
       UpdateAutoControls()
-      Say("连续 3 次搜索耗时超过 0.5 秒，自动搜索暂停 60 秒。","warning")
+      Say("连续 3 次搜索耗时超过 0.5 秒，插件进入全局 60 秒冷却：查询和购买全部暂停。","warning")
     else
       TryAutoSearch()
     end
@@ -1953,7 +1953,7 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
       if autoSearchSlowCount>=AUTO_SEARCH_SLOW_MAX then
         autoSearchPauseUntil=GetTime()+AUTO_SEARCH_PAUSE_SECONDS
         UpdateAutoControls()
-        Say("连续 3 次搜索异常，自动搜索暂停 60 秒。","warning")
+        Say("连续 3 次搜索异常，插件进入全局 60 秒冷却：查询和购买全部暂停。","warning")
       else
         TryAutoSearch()
       end
