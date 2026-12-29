@@ -784,12 +784,25 @@ end
 local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
 key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
 local function BruteWheelPurchase()
+  -- 第一层只做常量/状态过滤；无效滚轮不查授权、不扫描清单、不调用购买 API。
   if not bruteMode or not ahIsOpen then return end
   if state~="IDLE" and state~="BRUTE_READY" then return end
+  if not HasValidLicense() then return end
   local selected=SelectedItem()
-  if not selected or not HasValidLicense() then return end
+  if not selected then return end
   StartBrutePurchase(selected)
 end
+local wheelKey=CreateFrame("Button","AHLightningSniperWheelButton",UIParent)
+wheelKey:SetSize(1,1); wheelKey:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-140,140)
+wheelKey:RegisterForClicks("AnyUp")
+wheelKey:SetScript("OnClick",function()
+  if bruteMode then
+    BruteWheelPurchase()
+  else
+    Hotkey()
+  end
+end)
+wheelKey:Show()
 
 
 local function FindBagSlot(itemID)
@@ -893,13 +906,18 @@ local function Bind(on)
   if on then
     bindingOwner:Show()
     local ok,err
+    -- 普通模式保留右键；两种模式都将滚轮上下键全局绑定到快速过滤入口。
     if bruteMode then
-      -- 暴力模式滚轮改由狙击面板接收，不再全局覆盖玩家滚轮操作。
       ok=true
     else
       ok,err=pcall(SetOverrideBindingClick,bindingOwner,true,"BUTTON2","AHLightningSniperHotkeyButton","RightButton")
       if not ok then Say("鼠标右键绑定失败："..tostring(err)) end
     end
+    local wheelUpOK,wheelUpError=pcall(SetOverrideBindingClick,bindingOwner,true,"MOUSEWHEELUP","AHLightningSniperWheelButton","LeftButton")
+    local wheelDownOK,wheelDownError=pcall(SetOverrideBindingClick,bindingOwner,true,"MOUSEWHEELDOWN","AHLightningSniperWheelButton","LeftButton")
+    if not wheelUpOK then Say("鼠标滚轮上绑定失败："..tostring(wheelUpError)) end
+    if not wheelDownOK then Say("鼠标滚轮下绑定失败："..tostring(wheelDownError)) end
+    ok=ok and wheelUpOK and wheelDownOK
     if fishingMode then
       local fishOK,fishError=pcall(SetOverrideBindingClick,bindingOwner,true,"SPACE","AHLightningSniperFishingButton","LeftButton")
       if not fishOK then Say("钓鱼模式空格绑定失败："..tostring(fishError)) end
@@ -1096,18 +1114,8 @@ searchPreviewText:SetTextColor(0.78,0.76,0.70)
 local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
 listArea:SetSize(524,177)
--- 滚轮只在狙击面板内触发；清单滚动区域保留原生滚动，避免浏览清单时误购买。
-panel:EnableMouseWheel(true)
-panel:SetScript("OnMouseWheel",function(self,delta)
-  if delta==0 or not self:IsShown() or not self:IsMouseOver() then return end
-  if listArea:IsMouseOver() then return end
-  if bruteMode then
-    BruteWheelPurchase()
-  else
-    Hotkey()
-  end
-end)
-local listContent=CreateFrame("Frame",nil,listArea)
+-- 滚轮购买由 Bind() 的全局 MOUSEWHEELUP / MOUSEWHEELDOWN 覆盖绑定处理，
+-- 不再依赖鼠标是否位于插件面板或清单区域。local listContent=CreateFrame("Frame",nil,listArea)
 listContent:SetSize(500,177)
 listArea:SetScrollChild(listContent)
 SetPriceBoxes=function(g,s,c)
