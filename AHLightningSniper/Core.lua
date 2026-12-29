@@ -1346,8 +1346,7 @@ local function StartAutoSniping()
   if not ahIsOpen then Say("请先打开拍卖行。"); return end
   autoSniping=true
   autoSearchLastActualSentAt=nil
-  autoSearchSlowCount=0
-  autoSearchPauseUntil=0
+  -- 连续慢搜索计数和全局冷却由全局检测器管理，启动自动搜索不得擅自清零。
   autoPurchaseCount=0
   UpdateAutoControls()
   if not TryAutoSearch() then
