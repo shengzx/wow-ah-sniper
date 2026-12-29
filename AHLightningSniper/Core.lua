@@ -592,7 +592,8 @@ end
 -- 自动狙击只在客户端 Ready 事件后搜索；若事件已在结果返回前到达，则结果处理时补一次状态检查。
 TryAutoSearch=function()
   if not autoSniping or not ahIsOpen
-    or fishingSearchPaused or purchaseSearchPaused or state~="IDLE" then return false end
+    or fishingSearchPaused or purchaseSearchPaused or state~="IDLE"
+    or (autoSearchPauseUntil>0 and GetTime()<autoSearchPauseUntil) then return false end
   if ReadThrottleReady()~=true then return false end
   -- Start 请求实际发出后，至少间隔 0.3 秒才允许下一次 Search。
   -- 若间隔尚未结束，记录到期时间，由 OnUpdate 到时补发，不丢失本轮自动搜索。
@@ -1916,10 +1917,18 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     Say("放饵请求已发出，但暂未收到服务器成功事件；请查看我的拍卖确认是否上架。","error")
   end
   if state=="WAIT_RESULTS" and stateStarted>0 and GetTime()-stateStarted>4.0 then
-    -- 搜索请求等待 4 秒仍无结果时作废本轮，兼容服务器响应稍慢的情况。
+    -- 4 秒仍无结果视为搜索超时；若实际发送时间缺失，也计入一次异常，避免漏判。
     if autoSniping then
+      autoSearchSlowCount=autoSearchSlowCount+1
       Reset()
-      TryAutoSearch()
+      Say("搜索超过 4 秒仍未收到结果，本轮作废（连续异常 "..autoSearchSlowCount.."/"..AUTO_SEARCH_SLOW_MAX.."）。","warning")
+      if autoSearchSlowCount>=AUTO_SEARCH_SLOW_MAX then
+        autoSearchPauseUntil=GetTime()+AUTO_SEARCH_PAUSE_SECONDS
+        UpdateAutoControls()
+        Say("连续 3 次搜索异常，自动搜索暂停 60 秒。","warning")
+      else
+        TryAutoSearch()
+      end
     else
       Reset("搜索超时，本轮作废；可等待自动搜索或重新投饵。","error")
     end
