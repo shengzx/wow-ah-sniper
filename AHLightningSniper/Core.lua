@@ -784,9 +784,11 @@ end
 local key=CreateFrame("Button","AHLightningSniperHotkeyButton",UIParent)
 key:SetSize(1,1); key:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-100,100); key:RegisterForClicks("AnyUp"); key:SetScript("OnClick",Hotkey); key:Show()
 local function BruteWheelPurchase()
-  if not bruteMode or not ahIsOpen or not HasValidLicense() then return end
+  if not bruteMode or not ahIsOpen then return end
   if state~="IDLE" and state~="BRUTE_READY" then return end
-  StartBrutePurchase(SelectedItem())
+  local selected=SelectedItem()
+  if not selected or not HasValidLicense() then return end
+  StartBrutePurchase(selected)
 end
 
 
