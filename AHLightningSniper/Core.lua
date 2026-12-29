@@ -1353,6 +1353,10 @@ local function TrySearchIntervalTest()
   return true
 end
 local function StartAutoSniping()
+  if searchIntervalTestActive then
+    Say("请先停止搜索间隔测试，再启动自动搜索。","error")
+    return
+  end
   if autoCycleCooldownActive then
     Say("仍在全局CD中，剩余 "..math.max(0,math.ceil(autoCycleCooldownUntil-GetTime())).." 秒。","error")
     return
