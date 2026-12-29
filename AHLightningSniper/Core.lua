@@ -54,6 +54,9 @@ local autoSearchLastActualSentAt=nil
 local bruteLastActualSentAt=nil
 local autoSearchSlowCount=0
 local autoSearchPauseUntil=0
+-- 记录节流系统 Ready=false 持续时间；仅用于诊断，不参与搜索/购买控制。
+local throttleReadyWasFalse=false
+local throttleReadyFalseAt=nil
 local AUTO_SEARCH_SLOW_LIMIT=0.5
 local AUTO_SEARCH_SLOW_MAX=3
 local AUTO_SEARCH_PAUSE_SECONDS=60
@@ -1890,6 +1893,19 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
   end
   searchPollElapsed=searchPollElapsed+(elapsed or 0)
   local now=GetTime()
+  local throttleReady=ReadThrottleReady()
+  if throttleReady==false then
+    if not throttleReadyWasFalse then
+      throttleReadyWasFalse=true
+      throttleReadyFalseAt=now
+      Say("Ready=false，开始记录恢复时间。","info")
+    end
+  elseif throttleReady==true and throttleReadyWasFalse then
+    local readyDelay=throttleReadyFalseAt and math.max(0,now-throttleReadyFalseAt) or 0
+    Say(string.format("Ready恢复true｜本次 Ready=false 持续 %.3f 秒。",readyDelay),"info")
+    throttleReadyWasFalse=false
+    throttleReadyFalseAt=nil
+  end
   if autoSearchDelayUntil>0 and now>=autoSearchDelayUntil then
     autoSearchDelayUntil=0
     if autoSniping and ahIsOpen and state=="IDLE" then TryAutoSearch() end
