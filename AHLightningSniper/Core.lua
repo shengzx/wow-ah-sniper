@@ -1008,7 +1008,6 @@ sniperAlert:SetSize(520,64)
 sniperAlert:SetFrameStrata("DIALOG")
 sniperAlert:SetFrameLevel(panel:GetFrameLevel()+20)
 sniperAlert:EnableMouse(false)
-sniperAlert:Hide()
 if sniperAlert.SetBackdrop then
   sniperAlert:SetBackdrop({
     bgFile="Interface\\Tooltips\\UI-Tooltip-Background",
@@ -1023,6 +1022,7 @@ local alertItem=sniperAlert:CreateFontString(nil,"OVERLAY","GameFontHighlightLar
 alertItem:SetPoint("TOP",sniperAlert,"TOP",0,-6)
 alertItem:SetWidth(500)
 alertItem:SetWordWrap(false)
+alertItem:SetText("|cffaaaaaa等待符合条件的低价商品...|r")
 local alertTrack=CreateFrame("Frame",nil,sniperAlert)
 alertTrack:SetSize(420,16)
 alertTrack:SetPoint("TOP",alertItem,"BOTTOM",0,-7)
@@ -1046,7 +1046,6 @@ alertCountdown:SetText("|cffffffff1.00 秒|r")
 
 StopSniperCountdown=function()
   sniperAlert:SetScript("OnUpdate",nil)
-  sniperAlert:Hide()
 end
 StartSniperCountdown=function(itemName)
   local duration=1.0
@@ -1064,6 +1063,7 @@ StartSniperCountdown=function(itemName)
     if remaining<=0 then StopSniperCountdown() end
   end)
 end
+sniperAlert:Show()
 
 local divider=panel:CreateTexture(nil,"ARTWORK")
 divider:SetColorTexture(0.72,0.53,0.20,0.65)
