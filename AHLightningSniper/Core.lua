@@ -788,12 +788,7 @@ local function BruteWheelPurchase()
   if state~="IDLE" and state~="BRUTE_READY" then return end
   StartBrutePurchase(SelectedItem())
 end
-local wheelUpButton=CreateFrame("Button","AHLightningSniperWheelUpButton",UIParent)
-wheelUpButton:SetSize(1,1); wheelUpButton:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-110,110)
-wheelUpButton:RegisterForClicks("AnyUp"); wheelUpButton:SetScript("OnClick",BruteWheelPurchase); wheelUpButton:Show()
-local wheelDownButton=CreateFrame("Button","AHLightningSniperWheelDownButton",UIParent)
-wheelDownButton:SetSize(1,1); wheelDownButton:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-120,120)
-wheelDownButton:RegisterForClicks("AnyUp"); wheelDownButton:SetScript("OnClick",BruteWheelPurchase); wheelDownButton:Show()
+
 
 local function FindBagSlot(itemID)
   local bags=C_Container
@@ -897,11 +892,8 @@ local function Bind(on)
     bindingOwner:Show()
     local ok,err
     if bruteMode then
-      ok,err=pcall(function()
-        SetOverrideBindingClick(bindingOwner,true,"MOUSEWHEELUP","AHLightningSniperWheelUpButton","LeftButton")
-        SetOverrideBindingClick(bindingOwner,true,"MOUSEWHEELDOWN","AHLightningSniperWheelDownButton","LeftButton")
-      end)
-      if not ok then Say("暴力模式滚轮绑定失败："..tostring(err)) end
+      -- 暴力模式滚轮改由狙击面板接收，不再全局覆盖玩家滚轮操作。
+      ok=true
     else
       ok,err=pcall(SetOverrideBindingClick,bindingOwner,true,"BUTTON2","AHLightningSniperHotkeyButton","RightButton")
       if not ok then Say("鼠标右键绑定失败："..tostring(err)) end
@@ -1102,6 +1094,17 @@ searchPreviewText:SetTextColor(0.78,0.76,0.70)
 local listArea=CreateFrame("ScrollFrame",nil,panel,"UIPanelScrollFrameTemplate")
 listArea:SetPoint("TOPLEFT",panel,"TOPLEFT",18,-155)
 listArea:SetSize(524,177)
+-- 滚轮只在狙击面板内触发；清单滚动区域保留原生滚动，避免浏览清单时误购买。
+panel:EnableMouseWheel(true)
+panel:SetScript("OnMouseWheel",function(self,delta)
+  if delta==0 or not self:IsShown() or not self:IsMouseOver() then return end
+  if listArea:IsMouseOver() then return end
+  if bruteMode then
+    BruteWheelPurchase()
+  else
+    Hotkey()
+  end
+end)
 local listContent=CreateFrame("Frame",nil,listArea)
 listContent:SetSize(500,177)
 listArea:SetScrollChild(listContent)
