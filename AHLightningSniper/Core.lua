@@ -1012,8 +1012,8 @@ sniperAlert:EnableMouse(false)
 sniperAlert:Hide()
 if sniperAlert.SetBackdrop then
   sniperAlert:SetBackdrop({
-    bgFile="Interface\\\Tooltips\\\UI-Tooltip-Background",
-    edgeFile="Interface\\\Tooltips\\\UI-Tooltip-Border",
+    bgFile="Interface\\Tooltips\\UI-Tooltip-Background",
+    edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",
     tile=true,tileSize=16,edgeSize=16,
     insets={left=4,right=4,top=4,bottom=4}
   })
