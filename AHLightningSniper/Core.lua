@@ -762,37 +762,48 @@ local function Buy(selected)
 end
 local function StartBrutePurchase(selected)
   if IsGlobalCooldownActive() then return end
-  if state=="CLEANING" or state=="FISHING_POST" then Say("当前清理或上架操作尚未结束。","error"); return end
-  if (state=="BUYING" or state=="CONFIRMING") and not (candidate and candidate.brute) then
-    Say("上一笔非暴力购买仍在处理中。","error"); return
-  end
+  if state=="CLEANING" or state=="FISHING_POST" then Say("清理或上架操作尚未结束。","error"); return end
   if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
+  local itemID=tonumber(selected.itemID)
+  local quantity=math.max(1,math.floor(tonumber(bruteQuantity) or 1))
   local cap=PriceCap(selected)
-  if cap<=0 then Say("暴力模式：请先设置大于 0 的最高单价。","error"); return end
+  if not itemID or cap<=0 then Say("暴力模式：商品无效或最高单价未设置，已阻止购买。","error"); return end
   if not C_AuctionHouse or type(C_AuctionHouse.StartCommoditiesPurchase)~="function" then
     Say("当前客户端没有可用的商品购买接口。","error"); return
   end
-  -- 不读取搜索结果，直接按预设数量请求服务器报价；仅由暴力模式滚轮硬件事件触发。
-  searchSequence=searchSequence+1
-  activeItemID=tonumber(selected.itemID)
-  candidate={
-    itemID=tonumber(selected.itemID), quantity=bruteQuantity, cap=cap,
-    itemName=selected.name or ItemName(selected.itemID),
-    listedUnitPrice=0, foundAt=GetTime(), buyStartedAt=GetTime(),
-    searchSequence=searchSequence, brute=true
-  }
-  quote=nil
-  purchaseSearchPaused=true
-  state,stateStarted="BUYING",GetTime()
-    
-  if StopTitleAlert then StopTitleAlert() end
-  if StopSniperCountdown then StopSniperCountdown() end
-  candidate.buyStartedAt=GetTime()
-  local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
-  if not ok then
-    RefreshAfterPurchaseFailure("请求失败")
-    return
+  if bruteRun.pendingStarts>0 or bruteRun.confirmPending>0 then
+    if bruteRun.itemID~=itemID or bruteRun.quantity~=quantity or bruteRun.cap~=cap then
+      Say("暴力模式：上一组请求尚未结束，不能更换商品、数量或限价。","error"); return
+    end
+  else
+    if (state=="BUYING" or state=="CONFIRMING") and not (candidate and candidate.brute) then
+      Say("上一笔非暴力购买仍在处理中。","error"); return
+    end
+    bruteRun.itemID=itemID; bruteRun.quantity=quantity; bruteRun.cap=cap
+    bruteRun.lastCallAt=nil; bruteRun.lastSentAt=nil; bruteRun.sendQueue={}
+    bruteRun.startCount=0; bruteRun.quoteCount=0; bruteRun.unavailableCount=0
+    bruteRun.confirmCount=0; bruteRun.purchaseSuccessCount=0
+    bruteRun.purchaseFailedCount=0; bruteRun.overLimitCount=0
+    bruteRun.lastSuccessEventAt=nil
+    searchSequence=searchSequence+1
+    activeItemID=itemID
+    candidate={itemID=itemID,quantity=quantity,cap=cap,itemName=selected.name or ItemName(itemID),
+      listedUnitPrice=0,foundAt=GetTime(),buyStartedAt=GetTime(),searchSequence=searchSequence,brute=true}
+    quote=nil; purchaseSearchPaused=true
+    state,stateStarted="BUYING",GetTime()
+    if StopTitleAlert then StopTitleAlert() end
+    if StopSniperCountdown then StopSniperCountdown() end
   end
+  local now=GetTime()
+  local callGap=bruteRun.lastCallAt and math.max(0,now-bruteRun.lastCallAt) or nil
+  local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,itemID,quantity)
+  if not ok then Say("暴力模式 Start 调用失败｜"..tostring(err),"error"); return end
+  bruteRun.startCount=bruteRun.startCount+1
+  bruteRun.pendingStarts=bruteRun.pendingStarts+1
+  bruteRun.sendQueue[#bruteRun.sendQueue+1]={kind="Start"}
+  bruteRun.lastCallAt=now
+  if callGap then Say(string.format("暴力模式｜Start调用间隔 %.3f秒",callGap),"info") end
+  Say(string.format("暴力模式｜Start #%d｜待报价 %d",bruteRun.startCount,bruteRun.pendingStarts),"info")
 end
 local function Hotkey()
   -- 全局异常冷却期间，任何购买入口均停止。
@@ -814,7 +825,7 @@ local function BruteWheelPurchase()
   -- 第一层只做常量/状态过滤；无效滚轮不查授权、不扫描清单、不调用购买 API。
   if not bruteMode or not ahIsOpen then return end
   if autoSniping and (state=="WAIT_RESULTS" or state=="READY") then Reset() end
-  if state~="IDLE" and state~="BRUTE_READY" then return end
+  if state~="IDLE" and state~="BRUTE_READY" and not (candidate and candidate.brute and (state=="BUYING" or state=="CONFIRMING")) then return end
   if not HasValidLicense() then return end
   local selected=SelectedItem()
   if not selected then return end
