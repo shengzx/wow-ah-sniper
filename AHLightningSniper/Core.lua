@@ -47,7 +47,7 @@ local cleanupUntil=0
 local lastSearchSentAt=0
 local lastStartSentAt=0
 -- 暴力模式只在节流系统确认实际发送时输出计时；调用时间先入队，不在滚轮点击时打印。
-local bruteTiming={pending={},round=0,startCount=0,lastStartSentAt=nil}
+local bruteTiming={pending={},round=0,startCount=0,lastStartSentAt=nil,successCount=0,failedCount=0}
 local autoSearchDelayUntil=0
 local SEARCH_INTERVAL=0.3
 -- 自动搜索最近一次实际发送时间，用于统计真实发送间隔。
@@ -771,8 +771,6 @@ local function StartBrutePurchase(selected)
   searchSequence=searchSequence+1
   activeItemID=itemID
   bruteTiming.round=bruteTiming.round+1
-  bruteTiming.startCount=0
-  bruteTiming.lastStartSentAt=nil
   candidate={
     itemID=itemID, quantity=quantity, cap=cap,
     itemName=selected.name or ItemName(itemID),
@@ -1888,6 +1886,14 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
       local resultAt=GetTime()
+      if candidate.brute and not candidate.bruteOutcomeRecorded then
+        candidate.bruteOutcomeRecorded=true
+        bruteTiming.successCount=bruteTiming.successCount+1
+        local finished=bruteTiming.successCount+bruteTiming.failedCount
+        local rate=finished>0 and bruteTiming.successCount/finished*100 or 0
+        Say(string.format("暴力成交统计｜成功 %d｜失败 %d｜成功率 %.1f%%",
+          bruteTiming.successCount,bruteTiming.failedCount,rate),"success")
+      end
       Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
       Say(PurchaseTimingText(candidate,resultAt),"success")
       purchaseSearchPaused=false
@@ -1901,6 +1907,14 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
       local total=quote and quote.totalPrice or unit*qty
       local resultAt=GetTime()
+      if candidate.brute and not candidate.bruteOutcomeRecorded then
+        candidate.bruteOutcomeRecorded=true
+        bruteTiming.successCount=bruteTiming.successCount+1
+        local finished=bruteTiming.successCount+bruteTiming.failedCount
+        local rate=finished>0 and bruteTiming.successCount/finished*100 or 0
+        Say(string.format("暴力成交统计｜成功 %d｜失败 %d｜成功率 %.1f%%",
+          bruteTiming.successCount,bruteTiming.failedCount,rate),"success")
+      end
       Say("购买成功："..ItemName(id).." ×"..qty.."，单价 "..Money(unit).."，总价 "..Money(total).."。","success")
       Say(PurchaseTimingText(candidate,resultAt),"success")
       purchaseSearchPaused=false
@@ -1909,6 +1923,14 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
+      if candidate.brute and not candidate.bruteOutcomeRecorded then
+        candidate.bruteOutcomeRecorded=true
+        bruteTiming.failedCount=bruteTiming.failedCount+1
+        local finished=bruteTiming.successCount+bruteTiming.failedCount
+        local rate=finished>0 and bruteTiming.successCount/finished*100 or 0
+        Say(string.format("暴力成交统计｜成功 %d｜失败 %d｜成功率 %.1f%%",
+          bruteTiming.successCount,bruteTiming.failedCount,rate),"info")
+      end
       local timing=PurchaseTimingText(candidate,GetTime())
       RefreshAfterPurchaseFailure("商品可能已被抢先买走\n"..timing,true)
     end
