@@ -52,16 +52,13 @@ local SEARCH_INTERVAL=0.3
 local autoSearchLastActualSentAt=nil
 -- 暴力模式购买请求的实际发送时间，用于显示本次时间及与上次发送的间隔。
 local bruteLastActualSentAt=nil
--- 连续请求测试：只调用 Start，不创建正式 candidate，也不执行 Confirm。
-local bruteTestClickCount,bruteTestQuoteCount,bruteTestPendingQuotes=0,0,0
+-- 盲法测试：每次点击调用 Start 与 Confirm，只统计调用/实际发送间隔。
+local bruteTestClickCount=0
 local bruteTestPendingSends=0
 local bruteTestSendQueue={}
 local bruteTestSendEventCount=0
-local bruteTestUnavailableCount=0
 local bruteTestLastCallAt=nil
 local bruteTestLastSentAt=nil
-local bruteTestLastQuoteAt=nil
-local bruteTestLastUnavailableAt=nil
 local autoSearchSlowCount=0
 local autoSearchPauseUntil=0
 -- 记录节流系统 Ready=false 持续时间；仅用于诊断，不参与搜索/购买控制。
@@ -1437,43 +1434,49 @@ bruteQuantityButton:SetScript("OnClick",function()
 end)
 UpdateBruteControls()
 
--- 独立连续请求测试按钮：每次真实点击都直接调用 Start，不受购买状态锁拦截；绝不调用 Confirm。
+-- 盲法测试按钮：每次点击连续调用 Start 与 Confirm；可能产生真实购买。
 local bruteTestButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 bruteTestButton:SetSize(185,27)
 bruteTestButton:SetPoint("TOPLEFT",panel,"TOPLEFT",355,-390)
-bruteTestButton:SetText("连续请求测试（不确认）")
+bruteTestButton:SetText("盲法测试（Start+Confirm）")
 bruteTestButton:SetScript("OnClick",function()
-  if not ahIsOpen then Say("连续请求测试：请先打开拍卖行。","error"); return end
+  if not ahIsOpen then Say("盲法：请先打开拍卖行。","error"); return end
   if not HasValidLicense() then ShowActivationUI(); return end
   if state=="BUYING" or state=="CONFIRMING" then
-    Say("连续请求测试：当前有正式购买正在处理，请等它结束后再开始盲法。","error")
+    Say("盲法：当前有正式购买正在处理，请等它结束。","error")
     return
   end
   local selected=SelectedItem()
-  if not selected then Say("连续请求测试：请先在狙击清单中选中目标。","error"); return end
-  if not C_AuctionHouse or type(C_AuctionHouse.StartCommoditiesPurchase)~="function" then
-    Say("连续请求测试：当前客户端没有可用的商品购买接口。","error"); return
+  if not selected then Say("盲法：请先选中测试目标。","error"); return end
+  if not C_AuctionHouse or type(C_AuctionHouse.StartCommoditiesPurchase)~="function"
+    or type(C_AuctionHouse.ConfirmCommoditiesPurchase)~="function" then
+    Say("盲法：Start/Confirm 接口不可用。","error"); return
   end
   local itemID=tonumber(selected.itemID)
   local quantity=math.max(1,math.floor(tonumber(bruteQuantity) or 1))
-  if not itemID then Say("连续请求测试：商品 ID 无效。","error"); return end
-  local now=GetTime()
-  local gap=bruteTestLastCallAt and math.max(0,now-bruteTestLastCallAt) or nil
-  local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,itemID,quantity)
-  if not ok then
-    Say("连续请求测试调用失败｜"..tostring(err),"error")
-    return
-  end
+  if not itemID then Say("盲法：商品 ID 无效。","error"); return end
+
+  local startAt=GetTime()
+  local callGap=bruteTestLastCallAt and math.max(0,startAt-bruteTestLastCallAt) or nil
+  local startOK,startErr=pcall(C_AuctionHouse.StartCommoditiesPurchase,itemID,quantity)
+  if not startOK then Say("盲法 Start 调用失败｜"..tostring(startErr),"error"); return end
+
   bruteTestClickCount=bruteTestClickCount+1
-  bruteTestPendingQuotes=bruteTestPendingQuotes+1
+  bruteTestSendQueue[#bruteTestSendQueue+1]={kind="Start",callAt=startAt}
   bruteTestPendingSends=bruteTestPendingSends+1
-  bruteTestSendQueue[#bruteTestSendQueue+1]={sequence=bruteTestClickCount,callAt=now,itemID=itemID,quantity=quantity}
-  bruteTestLastCallAt=now
-  if gap then
-    Say(string.format("盲法｜Start调用#%d｜调用时刻 %.3f｜%s ×%d｜距上次API调用 %.3f秒｜调用成功，未Confirm。",bruteTestClickCount,now,ItemName(itemID),quantity,gap),"info")
-  else
-    Say(string.format("盲法｜Start调用#%d｜调用时刻 %.3f｜%s ×%d｜首次调用｜调用成功，未Confirm。",bruteTestClickCount,now,ItemName(itemID),quantity),"info")
+
+  local confirmAt=GetTime()
+  local confirmOK,confirmErr=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,itemID,quantity)
+  if confirmOK then
+    bruteTestSendQueue[#bruteTestSendQueue+1]={kind="Confirm",callAt=confirmAt}
+    bruteTestPendingSends=bruteTestPendingSends+1
   end
+  bruteTestLastCallAt=startAt
+
+  if callGap then Say(string.format("盲法｜Start调用间隔 %.3f秒",callGap),"info")
+  else Say("盲法｜Start首次调用","info") end
+  Say(string.format("盲法｜Start→Confirm调用间隔 %.3f秒",math.max(0,confirmAt-startAt)),"info")
+  if not confirmOK then Say("盲法 Confirm 调用失败｜"..tostring(confirmErr),"error") end
 end)
 
 -- 钓鱼模式：所有商品共用一个诱饵单价，固定上架 1 个。
@@ -1697,19 +1700,15 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
     local sentAt=GetTime()
-    -- 盲法记录所有观察到的节流消息发送事件；事件本身没有 request ID。
-    -- 若有待观察的 Start 调用，按 FIFO 做“估算配对”，绝不视为服务器提供的真实关联。
-    if bruteTestPendingQuotes>0 or #bruteTestSendQueue>0 then
+    if #bruteTestSendQueue>0 then
       bruteTestSendEventCount=bruteTestSendEventCount+1
       local matched=table.remove(bruteTestSendQueue,1)
-      if matched then bruteTestPendingSends=math.max(0,bruteTestPendingSends-1) end
+      bruteTestPendingSends=math.max(0,bruteTestPendingSends-1)
       local interval=bruteTestLastSentAt and math.max(0,sentAt-bruteTestLastSentAt) or nil
-      local sinceCall=bruteTestLastCallAt and math.max(0,sentAt-bruteTestLastCallAt) or nil
-      local matchText=matched and ("FIFO估算对应Start调用#"..matched.sequence.."，调用至事件 %.3f秒"):format(math.max(0,sentAt-matched.callAt)) or "无待匹配Start调用"
       if interval then
-        Say(string.format("盲法｜实际发送事件#%d｜发送时刻 %.3f｜相邻MESSAGE_SENT间隔 %.3f秒｜距最近Start调用 %.3f秒｜%s｜待观察Start=%d（无request ID，FIFO仅估算）",bruteTestSendEventCount,sentAt,interval,sinceCall or 0,matchText,bruteTestPendingSends),"info")
+        Say(string.format("盲法｜实际发送间隔 %.3f秒｜事件#%d（FIFO估算：%s）",interval,bruteTestSendEventCount,matched.kind),"info")
       else
-        Say(string.format("盲法｜实际发送事件#%d｜发送时刻 %.3f｜首次观察｜距最近Start调用 %.3f秒｜%s｜待观察Start=%d（无request ID，FIFO仅估算）",bruteTestSendEventCount,sentAt,sinceCall or 0,matchText,bruteTestPendingSends),"info")
+        Say(string.format("盲法｜首次实际发送｜事件#%d（FIFO估算：%s）",bruteTestSendEventCount,matched.kind),"info")
       end
       bruteTestLastSentAt=sentAt
     end
@@ -1881,23 +1880,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
-    if (state~="BUYING" or not candidate) and bruteTestPendingQuotes>0 then
-      local testUnit,testTotal=...
-      testUnit,testTotal=tonumber(testUnit),tonumber(testTotal)
-      bruteTestPendingQuotes=math.max(0,bruteTestPendingQuotes-1)
-      bruteTestQuoteCount=bruteTestQuoteCount+1
-      local quoteAt=GetTime()
-      local sinceCall=bruteTestLastCallAt and math.max(0,quoteAt-bruteTestLastCallAt) or 0
-      local quoteGap=bruteTestLastQuoteAt and math.max(0,quoteAt-bruteTestLastQuoteAt) or nil
-      local gapText=quoteGap and string.format("｜距上次报价事件 %.3f秒",quoteGap) or "｜首次报价事件"
-      if testUnit and testTotal then
-        Say(string.format("盲法｜报价事件#%d｜事件时刻 %.3f｜单价 %s｜总价 %s｜距最近Start调用 %.3f秒%s｜待观察报价=%d｜不Confirm；事件无request ID，无法确认对应哪次请求",bruteTestQuoteCount,quoteAt,Money(testUnit),Money(testTotal),sinceCall,gapText,bruteTestPendingQuotes),"info")
-      else
-        Say(string.format("盲法｜报价事件#%d｜事件时刻 %.3f｜报价数据无效｜距最近Start调用 %.3f秒%s｜待观察报价=%d｜不Confirm",bruteTestQuoteCount,quoteAt,sinceCall,gapText,bruteTestPendingQuotes),"info")
-      end
-      bruteTestLastQuoteAt=quoteAt
-      return
-    end
     if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
@@ -1932,16 +1914,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not ok then RefreshAfterPurchaseFailure(candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
-    if (state~="BUYING" or not candidate) and bruteTestPendingQuotes>0 then
-      bruteTestPendingQuotes=math.max(0,bruteTestPendingQuotes-1)
-      bruteTestUnavailableCount=bruteTestUnavailableCount+1
-      local unavailableAt=GetTime()
-      local sinceCall=bruteTestLastCallAt and math.max(0,unavailableAt-bruteTestLastCallAt) or 0
-      local gap=bruteTestLastUnavailableAt and math.max(0,unavailableAt-bruteTestLastUnavailableAt) or nil
-      local gapText=gap and string.format("｜距上次不可用事件 %.3f秒",gap) or "｜首次不可用事件"
-      Say(string.format("盲法｜PRICE_UNAVAILABLE事件#%d｜事件时刻 %.3f｜距最近Start调用 %.3f秒%s｜待观察报价=%d｜不Confirm；事件无request ID",bruteTestUnavailableCount,unavailableAt,sinceCall,gapText,bruteTestPendingQuotes),"info")
-      bruteTestLastUnavailableAt=unavailableAt
-    elseif state=="BUYING" and candidate then
+    if state=="BUYING" and candidate then
       RefreshAfterPurchaseFailure(candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废。" ))
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
