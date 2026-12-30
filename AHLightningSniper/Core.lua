@@ -52,7 +52,7 @@ local SEARCH_INTERVAL=0.3
 local autoSearchLastActualSentAt=nil
 -- 暴力模式购买请求的实际发送时间，用于显示本次时间及与上次发送的间隔。
 local bruteLastActualSentAt=nil
--- 盲法测试：仅调用 Start，统计报价返回；不调用 Confirm。
+-- 盲法测试：连续调用 Start；报价返回后立即 Confirm，统计真实成交结果。
 local bruteTestSendQueue={}
 local bruteTestSendEventCount=0
 local bruteTestLastCallAt=nil
@@ -61,6 +61,13 @@ local bruteTestStartCount=0
 local bruteTestQuoteCount=0
 local bruteTestUnavailableCount=0
 local bruteTestPendingStarts=0
+local bruteTestItemID=nil
+local bruteTestQuantity=0
+local bruteTestConfirmCount=0
+local bruteTestConfirmPending=0
+local bruteTestPurchaseSuccessCount=0
+local bruteTestPurchaseFailedCount=0
+local bruteTestLastSuccessEventAt=nil
 local autoSearchSlowCount=0
 local autoSearchPauseUntil=0
 -- 记录节流系统 Ready=false 持续时间；仅用于诊断，不参与搜索/购买控制。
@@ -1436,11 +1443,11 @@ bruteQuantityButton:SetScript("OnClick",function()
 end)
 UpdateBruteControls()
 
--- 盲法测试按钮：每次点击只调用 Start；收到报价后只计数，不 Confirm、不购买。
+-- 盲法测试按钮：每次点击调用 Start；报价返回后立即 Confirm。
 local bruteTestButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
 bruteTestButton:SetSize(185,27)
 bruteTestButton:SetPoint("TOPLEFT",panel,"TOPLEFT",355,-390)
-bruteTestButton:SetText("盲法测试（仅Start）")
+bruteTestButton:SetText("盲法测试（Start+Confirm）")
 bruteTestButton:SetScript("OnClick",function()
   if not ahIsOpen then Say("盲法：请先打开拍卖行。","error"); return end
   if not HasValidLicense() then ShowActivationUI(); return end
@@ -1457,6 +1464,8 @@ bruteTestButton:SetScript("OnClick",function()
   local quantity=math.max(1,math.floor(tonumber(bruteQuantity) or 1))
   if not itemID then Say("盲法：商品 ID 无效。","error"); return end
 
+  bruteTestItemID=itemID
+  bruteTestQuantity=quantity
   local startAt=GetTime()
   local callGap=bruteTestLastCallAt and math.max(0,startAt-bruteTestLastCallAt) or nil
   local startOK,startErr=pcall(C_AuctionHouse.StartCommoditiesPurchase,itemID,quantity)
@@ -1876,7 +1885,14 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       bruteTestPendingStarts=bruteTestPendingStarts-1
       bruteTestQuoteCount=bruteTestQuoteCount+1
       local unit,total=...
-      Say(string.format("盲法｜报价返回｜报价 %d｜无报价 %d｜Start %d｜有效响应 %d｜待返回 %d",bruteTestQuoteCount,bruteTestUnavailableCount,bruteTestStartCount,bruteTestQuoteCount+bruteTestUnavailableCount,bruteTestPendingStarts),"info")
+      local confirmOK,confirmErr=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,bruteTestItemID,bruteTestQuantity)
+      if confirmOK then
+        bruteTestConfirmCount=bruteTestConfirmCount+1
+        bruteTestConfirmPending=bruteTestConfirmPending+1
+        Say(string.format("盲法｜报价返回→Confirm调用 #%d｜确认待结果 %d｜报价 %d｜Start %d｜待报价 %d",bruteTestConfirmCount,bruteTestConfirmPending,bruteTestQuoteCount,bruteTestStartCount,bruteTestPendingStarts),"info")
+      else
+        Say("盲法｜Confirm调用失败｜"..tostring(confirmErr),"error")
+      end
       return
     end
     if state~="BUYING" or not candidate then return end
@@ -1923,6 +1939,17 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       RefreshAfterPurchaseFailure(candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废。" ))
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
+    -- 盲法确认成功事件无参数；与 COMMODITY_PURCHASED 的重复通知做短窗口去重。
+    if bruteTestConfirmPending>0 then
+      local successAt=GetTime()
+      if not bruteTestLastSuccessEventAt or successAt-bruteTestLastSuccessEventAt>0.15 then
+        bruteTestConfirmPending=bruteTestConfirmPending-1
+        bruteTestPurchaseSuccessCount=bruteTestPurchaseSuccessCount+1
+        bruteTestLastSuccessEventAt=successAt
+        Say(string.format("盲法｜购买成功事件｜成功 %d｜失败 %d｜Confirm待结果 %d",bruteTestPurchaseSuccessCount,bruteTestPurchaseFailedCount,bruteTestConfirmPending),"success")
+      end
+      return
+    end
     -- 此事件无参数；使用当前待确认订单信息立即释放购买状态。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
       local id,qty=candidate.itemID,candidate.quantity
@@ -1937,6 +1964,16 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     end
   elseif event=="COMMODITY_PURCHASED" then
     local id,qty=...
+    if bruteTestConfirmPending>0 and tonumber(id)==bruteTestItemID then
+      local successAt=GetTime()
+      if not bruteTestLastSuccessEventAt or successAt-bruteTestLastSuccessEventAt>0.15 then
+        bruteTestConfirmPending=bruteTestConfirmPending-1
+        bruteTestPurchaseSuccessCount=bruteTestPurchaseSuccessCount+1
+        bruteTestLastSuccessEventAt=successAt
+        Say(string.format("盲法｜实际购买成功｜商品 %s ×%s｜成功 %d｜失败 %d｜Confirm待结果 %d",ItemName(bruteTestItemID),tostring(qty or bruteTestQuantity),bruteTestPurchaseSuccessCount,bruteTestPurchaseFailedCount,bruteTestConfirmPending),"success")
+      end
+      return
+    end
     if candidate and id==candidate.itemID and (state=="BUYING" or state=="CONFIRMING") then
       qty=tonumber(qty) or candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
@@ -1949,6 +1986,12 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if autoSniping then TryAutoSearch() end
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
+    if bruteTestConfirmPending>0 then
+      bruteTestConfirmPending=bruteTestConfirmPending-1
+      bruteTestPurchaseFailedCount=bruteTestPurchaseFailedCount+1
+      Say(string.format("盲法｜购买失败｜成功 %d｜失败 %d｜Confirm待结果 %d",bruteTestPurchaseSuccessCount,bruteTestPurchaseFailedCount,bruteTestConfirmPending),"error")
+      return
+    end
     -- 只有正在进行的购买才处理失败事件；READY 阶段的迟到/无关事件不得清掉新候选。
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
       local timing=PurchaseTimingText(candidate,GetTime())
