@@ -52,25 +52,13 @@ local SEARCH_INTERVAL=0.3
 local autoSearchLastActualSentAt=nil
 -- 暴力模式购买请求的实际发送时间，用于显示本次时间及与上次发送的间隔。
 local bruteLastActualSentAt=nil
--- 盲法测试：连续调用 Start；报价返回后立即 Confirm，统计真实成交结果。
-local bruteTest={
-  sendQueue={},
-  sendEventCount=0,
-  lastCallAt=nil,
-  lastSentAt=nil,
-  startCount=0,
-  quoteCount=0,
-  unavailableCount=0,
-  pendingStarts=0,
-  itemID=nil,
-  quantity=0,
-  confirmCount=0,
-  confirmPending=0,
-  purchaseSuccessCount=0,
-  purchaseFailedCount=0,
-  overLimitCount=0,
-  cap=0,
-  lastSuccessEventAt=nil
+-- 暴力模式连续 Start/Confirm 统计。
+local bruteRun={
+  sendQueue={}, sendEventCount=0, lastCallAt=nil, lastSentAt=nil,
+  startCount=0, quoteCount=0, unavailableCount=0, pendingStarts=0,
+  itemID=nil, quantity=0, confirmCount=0, confirmPending=0,
+  purchaseSuccessCount=0, purchaseFailedCount=0, overLimitCount=0,
+  cap=0, lastSuccessEventAt=nil
 }
 local autoSearchSlowCount=0
 local autoSearchPauseUntil=0
@@ -774,8 +762,10 @@ local function Buy(selected)
 end
 local function StartBrutePurchase(selected)
   if IsGlobalCooldownActive() then return end
-  if state=="CLEANING" then Say("清理尚未结束，暂不接受下一轮购买。","error"); return end
-  if state=="BUYING" or state=="CONFIRMING" then Say("上一笔购买仍在处理中，忽略本次滚轮请求。","info"); return end
+  if state=="CLEANING" or state=="FISHING_POST" then Say("当前清理或上架操作尚未结束。","error"); return end
+  if (state=="BUYING" or state=="CONFIRMING") and not (candidate and candidate.brute) then
+    Say("上一笔非暴力购买仍在处理中。","error"); return
+  end
   if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
   local cap=PriceCap(selected)
   if cap<=0 then Say("暴力模式：请先设置大于 0 的最高单价。","error"); return end
@@ -1447,47 +1437,7 @@ bruteQuantityButton:SetScript("OnClick",function()
 end)
 UpdateBruteControls()
 
--- 盲法测试按钮：每次点击调用 Start；报价返回后立即 Confirm。
-local bruteTestButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-bruteTestButton:SetSize(185,27)
-bruteTestButton:SetPoint("TOPLEFT",panel,"TOPLEFT",355,-390)
-bruteTestButton:SetText("盲法测试（Start+Confirm）")
-bruteTestButton:SetScript("OnClick",function()
-  if not ahIsOpen then Say("盲法：请先打开拍卖行。","error"); return end
-  if not HasValidLicense() then ShowActivationUI(); return end
-  if state=="BUYING" or state=="CONFIRMING" or state=="CLEANING" or state=="FISHING_POST" then
-    Say("盲法：当前有购买或清理操作正在处理，请稍后再测试。","error")
-    return
-  end
-  local selected=SelectedItem()
-  if not selected then Say("盲法：请先选中测试目标。","error"); return end
-  if not C_AuctionHouse or type(C_AuctionHouse.StartCommoditiesPurchase)~="function" then
-    Say("盲法：Start 接口不可用。","error"); return
-  end
-  local itemID=tonumber(selected.itemID)
-  local quantity=math.max(1,math.floor(tonumber(bruteQuantity) or 1))
-  if not itemID then Say("盲法：商品 ID 无效。","error"); return end
-
-  local cap=PriceCap(selected)
-  if cap<=0 then Say("盲法：请先为当前商品设置大于 0 的最高单价，已阻止测试购买。","error"); return end
-  bruteTest.itemID=itemID
-  bruteTest.quantity=quantity
-  bruteTest.cap=cap
-  local startAt=GetTime()
-  local callGap=bruteTest.lastCallAt and math.max(0,startAt-bruteTest.lastCallAt) or nil
-  local startOK,startErr=pcall(C_AuctionHouse.StartCommoditiesPurchase,itemID,quantity)
-  if not startOK then Say("盲法 Start 调用失败｜"..tostring(startErr),"error"); return end
-
-  bruteTest.startCount=bruteTest.startCount+1
-  bruteTest.pendingStarts=bruteTest.pendingStarts+1
-  bruteTest.sendQueue[#bruteTest.sendQueue+1]={kind="Start"}
-  bruteTest.lastCallAt=startAt
-
-  if callGap then Say(string.format("盲法｜Start调用间隔 %.3f秒",callGap),"info")
-  else Say("盲法｜Start首次调用","info") end
-  Say(string.format("盲法｜Start调用 #%d｜等待返回 %d",bruteTest.startCount,bruteTest.pendingStarts),"info")
-end)
-
+-- 独立盲法按钮已移除；连续 Start/Confirm 已并入暴力模式。
 -- 钓鱼模式：所有商品共用一个诱饵单价，固定上架 1 个。
 local function UpdateFishingControls()
   if fishingModeButton then fishingModeButton:SetText(fishingMode and "钓鱼模式：开启" or "钓鱼模式：关闭") end
