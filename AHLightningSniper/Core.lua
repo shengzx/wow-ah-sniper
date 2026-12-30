@@ -1470,9 +1470,9 @@ bruteTestButton:SetScript("OnClick",function()
   bruteTestSendQueue[#bruteTestSendQueue+1]={sequence=bruteTestClickCount,callAt=now,itemID=itemID,quantity=quantity}
   bruteTestLastCallAt=now
   if gap then
-    Say(string.format("盲法｜Start调用#%d｜%s ×%d｜距上次API调用 %.3f秒｜调用成功，未Confirm。",bruteTestClickCount,ItemName(itemID),quantity,gap),"info")
+    Say(string.format("盲法｜Start调用#%d｜调用时刻 %.3f｜%s ×%d｜距上次API调用 %.3f秒｜调用成功，未Confirm。",bruteTestClickCount,now,ItemName(itemID),quantity,gap),"info")
   else
-    Say(string.format("盲法｜Start调用#%d｜%s ×%d｜首次调用｜调用成功，未Confirm。",bruteTestClickCount,ItemName(itemID),quantity),"info")
+    Say(string.format("盲法｜Start调用#%d｜调用时刻 %.3f｜%s ×%d｜首次调用｜调用成功，未Confirm。",bruteTestClickCount,now,ItemName(itemID),quantity),"info")
   end
 end)
 
@@ -1707,9 +1707,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local sinceCall=bruteTestLastCallAt and math.max(0,sentAt-bruteTestLastCallAt) or nil
       local matchText=matched and ("FIFO估算对应Start调用#"..matched.sequence.."，调用至事件 %.3f秒"):format(math.max(0,sentAt-matched.callAt)) or "无待匹配Start调用"
       if interval then
-        Say(string.format("盲法｜实际发送事件#%d｜相邻MESSAGE_SENT间隔 %.3f秒｜距最近Start调用 %.3f秒｜%s｜待观察Start=%d（无request ID，FIFO仅估算）",bruteTestSendEventCount,interval,sinceCall or 0,matchText,bruteTestPendingSends),"info")
+        Say(string.format("盲法｜实际发送事件#%d｜发送时刻 %.3f｜相邻MESSAGE_SENT间隔 %.3f秒｜距最近Start调用 %.3f秒｜%s｜待观察Start=%d（无request ID，FIFO仅估算）",bruteTestSendEventCount,sentAt,interval,sinceCall or 0,matchText,bruteTestPendingSends),"info")
       else
-        Say(string.format("盲法｜实际发送事件#%d｜首次观察｜距最近Start调用 %.3f秒｜%s｜待观察Start=%d（无request ID，FIFO仅估算）",bruteTestSendEventCount,sinceCall or 0,matchText,bruteTestPendingSends),"info")
+        Say(string.format("盲法｜实际发送事件#%d｜发送时刻 %.3f｜首次观察｜距最近Start调用 %.3f秒｜%s｜待观察Start=%d（无request ID，FIFO仅估算）",bruteTestSendEventCount,sentAt,sinceCall or 0,matchText,bruteTestPendingSends),"info")
       end
       bruteTestLastSentAt=sentAt
     end
@@ -1891,9 +1891,9 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local quoteGap=bruteTestLastQuoteAt and math.max(0,quoteAt-bruteTestLastQuoteAt) or nil
       local gapText=quoteGap and string.format("｜距上次报价事件 %.3f秒",quoteGap) or "｜首次报价事件"
       if testUnit and testTotal then
-        Say(string.format("盲法｜报价事件#%d｜单价 %s｜总价 %s｜距最近Start调用 %.3f秒%s｜待观察报价=%d｜不Confirm；事件无request ID，无法确认对应哪次请求",bruteTestQuoteCount,Money(testUnit),Money(testTotal),sinceCall,gapText,bruteTestPendingQuotes),"info")
+        Say(string.format("盲法｜报价事件#%d｜事件时刻 %.3f｜单价 %s｜总价 %s｜距最近Start调用 %.3f秒%s｜待观察报价=%d｜不Confirm；事件无request ID，无法确认对应哪次请求",bruteTestQuoteCount,quoteAt,Money(testUnit),Money(testTotal),sinceCall,gapText,bruteTestPendingQuotes),"info")
       else
-        Say(string.format("盲法｜报价事件#%d｜报价数据无效｜距最近Start调用 %.3f秒%s｜待观察报价=%d｜不Confirm",bruteTestQuoteCount,sinceCall,gapText,bruteTestPendingQuotes),"info")
+        Say(string.format("盲法｜报价事件#%d｜事件时刻 %.3f｜报价数据无效｜距最近Start调用 %.3f秒%s｜待观察报价=%d｜不Confirm",bruteTestQuoteCount,quoteAt,sinceCall,gapText,bruteTestPendingQuotes),"info")
       end
       bruteTestLastQuoteAt=quoteAt
       return
@@ -1939,7 +1939,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       local sinceCall=bruteTestLastCallAt and math.max(0,unavailableAt-bruteTestLastCallAt) or 0
       local gap=bruteTestLastUnavailableAt and math.max(0,unavailableAt-bruteTestLastUnavailableAt) or nil
       local gapText=gap and string.format("｜距上次不可用事件 %.3f秒",gap) or "｜首次不可用事件"
-      Say(string.format("盲法｜PRICE_UNAVAILABLE事件#%d｜距最近Start调用 %.3f秒%s｜待观察报价=%d｜不Confirm；事件无request ID",bruteTestUnavailableCount,sinceCall,gapText,bruteTestPendingQuotes),"info")
+      Say(string.format("盲法｜PRICE_UNAVAILABLE事件#%d｜事件时刻 %.3f｜距最近Start调用 %.3f秒%s｜待观察报价=%d｜不Confirm；事件无request ID",bruteTestUnavailableCount,unavailableAt,sinceCall,gapText,bruteTestPendingQuotes),"info")
       bruteTestLastUnavailableAt=unavailableAt
     elseif state=="BUYING" and candidate then
       RefreshAfterPurchaseFailure(candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废。" ))
