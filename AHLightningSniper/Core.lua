@@ -755,6 +755,10 @@ end
 local function StartBrutePurchase(selected)
   if IsGlobalCooldownActive() then return end
   if state=="CLEANING" then Say("清理尚未结束，暂不接受下一轮购买。","error"); return end
+  if state=="BUYING" or state=="CONFIRMING" then
+    Say("上一笔购买尚未完成 Confirm 或成交，忽略本次滚轮请求。","error")
+    return
+  end
   if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
   local itemID=tonumber(selected.itemID)
   local quantity=math.max(1,math.floor(tonumber(bruteQuantity) or 1))
@@ -764,42 +768,31 @@ local function StartBrutePurchase(selected)
     Say("当前客户端没有可用的商品购买接口。","error")
     return
   end
-  local continuing=candidate and candidate.brute and (state=="BUYING" or state=="CONFIRMING")
-  if continuing then
-    if candidate.itemID~=itemID or candidate.quantity~=quantity or candidate.cap~=cap then
-      Say("暴力模式：连续请求期间不能更换商品、数量或最高限价。","error")
-      return
-    end
-  else
-    if state=="BUYING" or state=="CONFIRMING" then
-      Say("上一笔非暴力购买仍在处理中。","error")
-      return
-    end
-    searchSequence=searchSequence+1
-    activeItemID=itemID
-    bruteTiming.round=bruteTiming.round+1
-    bruteTiming.startCount=0
-    bruteTiming.lastStartSentAt=nil
-    candidate={
-      itemID=itemID, quantity=quantity, cap=cap,
-      itemName=selected.name or ItemName(itemID),
-      listedUnitPrice=0, foundAt=GetTime(), buyStartedAt=GetTime(),
-      searchSequence=searchSequence, brute=true, bruteRound=bruteTiming.round
-    }
-    quote=nil
-    purchaseSearchPaused=true
-    state,stateStarted="BUYING",GetTime()
-    if StopTitleAlert then StopTitleAlert() end
-    if StopSniperCountdown then StopSniperCountdown() end
-  end
+  searchSequence=searchSequence+1
+  activeItemID=itemID
+  bruteTiming.round=bruteTiming.round+1
+  bruteTiming.startCount=0
+  bruteTiming.lastStartSentAt=nil
+  candidate={
+    itemID=itemID, quantity=quantity, cap=cap,
+    itemName=selected.name or ItemName(itemID),
+    listedUnitPrice=0, foundAt=GetTime(), buyStartedAt=GetTime(),
+    searchSequence=searchSequence, brute=true, bruteRound=bruteTiming.round
+  }
+  quote=nil
+  purchaseSearchPaused=true
+  state,stateStarted="BUYING",GetTime()
+  if StopTitleAlert then StopTitleAlert() end
+  if StopSniperCountdown then StopSniperCountdown() end
   local callAt=GetTime()
+  candidate.buyStartedAt=callAt
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,itemID,quantity)
   if not ok then
     Say("暴力模式 Start 调用失败："..tostring(err),"error")
+    RefreshAfterPurchaseFailure("请求失败")
     return
   end
   table.insert(bruteTiming.pending,{kind="START",callAt=callAt,round=candidate.bruteRound})
-  if not continuing then candidate.buyStartedAt=callAt end
 end
 local function Hotkey()
   -- 全局异常冷却期间，任何购买入口均停止。
@@ -821,8 +814,7 @@ local function BruteWheelPurchase()
   -- 第一层只做常量/状态过滤；无效滚轮不查授权、不扫描清单、不调用购买 API。
   if not bruteMode or not ahIsOpen then return end
   if autoSniping and (state=="WAIT_RESULTS" or state=="READY") then Reset() end
-  if state~="IDLE" and state~="BRUTE_READY"
-    and not (candidate and candidate.brute and (state=="BUYING" or state=="CONFIRMING")) then return end
+  if state~="IDLE" and state~="BRUTE_READY" then return end
   if not HasValidLicense() then return end
   local selected=SelectedItem()
   if not selected then return end
@@ -1849,7 +1841,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
-    if not candidate or (state~="BUYING" and not (candidate.brute and state=="CONFIRMING")) then return end
+    if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
     if not unit or not total then RefreshAfterPurchaseFailure("报价无效"); return end
@@ -1887,7 +1879,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
-    if candidate and (state=="BUYING" or (candidate.brute and state=="CONFIRMING")) then
+    if state=="BUYING" and candidate then
       RefreshAfterPurchaseFailure(candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废。" ))
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
