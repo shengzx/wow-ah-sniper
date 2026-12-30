@@ -46,6 +46,8 @@ local cleanupUntil=0
 -- 任意搜索请求成功发出后，0.3 秒内禁止再次发起搜索。
 local lastSearchSentAt=0
 local lastStartSentAt=0
+-- 暴力模式只在节流系统确认实际发送时输出计时；调用时间先入队，不在滚轮点击时打印。
+local bruteTiming={pending={},round=0,startCount=0,lastStartSentAt=nil}
 local autoSearchDelayUntil=0
 local SEARCH_INTERVAL=0.3
 -- 自动搜索最近一次实际发送时间，用于统计真实发送间隔。
@@ -775,11 +777,14 @@ local function StartBrutePurchase(selected)
     end
     searchSequence=searchSequence+1
     activeItemID=itemID
+    bruteTiming.round=bruteTiming.round+1
+    bruteTiming.startCount=0
+    bruteTiming.lastStartSentAt=nil
     candidate={
       itemID=itemID, quantity=quantity, cap=cap,
       itemName=selected.name or ItemName(itemID),
       listedUnitPrice=0, foundAt=GetTime(), buyStartedAt=GetTime(),
-      searchSequence=searchSequence, brute=true
+      searchSequence=searchSequence, brute=true, bruteRound=bruteTiming.round
     }
     quote=nil
     purchaseSearchPaused=true
@@ -787,13 +792,14 @@ local function StartBrutePurchase(selected)
     if StopTitleAlert then StopTitleAlert() end
     if StopSniperCountdown then StopSniperCountdown() end
   end
+  local callAt=GetTime()
   local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,itemID,quantity)
   if not ok then
     Say("暴力模式 Start 调用失败："..tostring(err),"error")
     return
   end
-  if not continuing then candidate.buyStartedAt=GetTime() end
-  Say("暴力模式｜已再次调用 Start，直接发送下一次请求。","info")
+  table.insert(bruteTiming.pending,{kind="START",callAt=callAt,round=candidate.bruteRound})
+  if not continuing then candidate.buyStartedAt=callAt end
 end
 local function Hotkey()
   -- 全局异常冷却期间，任何购买入口均停止。
@@ -1661,7 +1667,30 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
     local sentAt=GetTime()
-    if state=="BUYING" and candidate and not candidate.startSentAt then
+    local brutePending=bruteTiming.pending[1]
+    if brutePending then
+      table.remove(bruteTiming.pending,1)
+      local callDelay=math.max(0,sentAt-brutePending.callAt)
+      if brutePending.kind=="START" then
+        bruteTiming.startCount=bruteTiming.startCount+1
+        local interval=bruteTiming.lastStartSentAt and math.max(0,sentAt-bruteTiming.lastStartSentAt) or nil
+        Say(string.format("暴力 Start 实际发送 #%d｜调用→发送 %.3f秒｜实际发送间隔 %s",
+          bruteTiming.startCount,callDelay,interval and string.format("%.3f秒",interval) or "首次"),"info")
+        bruteTiming.lastStartSentAt=sentAt
+        lastStartSentAt=sentAt
+        autoSearchDelayUntil=sentAt+SEARCH_INTERVAL
+        if candidate and candidate.brute and candidate.bruteRound==brutePending.round and not candidate.startSentAt then
+          candidate.startSentAt=sentAt
+        end
+      elseif brutePending.kind=="CONFIRM" then
+        Say(string.format("暴力 Confirm 实际发送｜调用→发送 %.3f秒",callDelay),"info")
+        if candidate and candidate.brute and candidate.bruteRound==brutePending.round then
+          candidate.confirmSentAt=sentAt
+        end
+      end
+    elseif candidate and candidate.brute then
+      -- 暴力模式只认内部 Start/Confirm 调用队列，不把其他拍卖行消息误记为购买发送。
+    elseif state=="BUYING" and candidate and not candidate.startSentAt then
       candidate.startSentAt=sentAt
       lastStartSentAt=sentAt
       autoSearchDelayUntil=sentAt+SEARCH_INTERVAL
@@ -1848,10 +1877,14 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       return
     end
     state,stateStarted="CONFIRMING",GetTime()
-      candidate.confirmCallAt=GetTime()
+    local confirmCallAt=GetTime()
+    candidate.confirmCallAt=confirmCallAt
     candidate.confirmSentAt=nil
     local ok,e=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,candidate.itemID,candidate.quantity)
     if not ok then RefreshAfterPurchaseFailure(candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
+    if candidate.brute then
+      table.insert(bruteTiming.pending,{kind="CONFIRM",callAt=confirmCallAt,round=candidate.bruteRound})
+    end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
     if candidate and (state=="BUYING" or (candidate.brute and state=="CONFIRMING")) then
