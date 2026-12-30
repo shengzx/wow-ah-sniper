@@ -1444,8 +1444,8 @@ bruteTestButton:SetText("盲法测试（仅Start）")
 bruteTestButton:SetScript("OnClick",function()
   if not ahIsOpen then Say("盲法：请先打开拍卖行。","error"); return end
   if not HasValidLicense() then ShowActivationUI(); return end
-  if state=="BUYING" or state=="CONFIRMING" or state=="CLEANING" then
-    Say("盲法：当前有正式购买正在处理，请等它结束。","error")
+  if autoSniping or (state~="IDLE" and state~="BRUTE_READY") then
+    Say("盲法：请先停止自动搜索，并确保没有其他搜索或购买正在处理。","error")
     return
   end
   local selected=SelectedItem()
@@ -1876,7 +1876,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       bruteTestPendingStarts=bruteTestPendingStarts-1
       bruteTestQuoteCount=bruteTestQuoteCount+1
       local unit,total=...
-      Say(string.format("盲法｜报价返回 #%d｜Start累计 %d｜待返回 %d",bruteTestQuoteCount,bruteTestStartCount,bruteTestPendingStarts),"info")
+      Say(string.format("盲法｜报价返回｜报价 %d｜无报价 %d｜Start %d｜有效响应 %d｜待返回 %d",bruteTestQuoteCount,bruteTestUnavailableCount,bruteTestStartCount,bruteTestQuoteCount+bruteTestUnavailableCount,bruteTestPendingStarts),"info")
       return
     end
     if state~="BUYING" or not candidate then return end
@@ -1916,7 +1916,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if bruteTestPendingStarts>0 then
       bruteTestPendingStarts=bruteTestPendingStarts-1
       bruteTestUnavailableCount=bruteTestUnavailableCount+1
-      Say(string.format("盲法｜无报价返回 #%d｜Start累计 %d｜待返回 %d",bruteTestUnavailableCount,bruteTestStartCount,bruteTestPendingStarts),"info")
+      Say(string.format("盲法｜无报价返回｜报价 %d｜无报价 %d｜Start %d｜有效响应 %d｜待返回 %d",bruteTestQuoteCount,bruteTestUnavailableCount,bruteTestStartCount,bruteTestQuoteCount+bruteTestUnavailableCount,bruteTestPendingStarts),"info")
       return
     end
     if state=="BUYING" and candidate then
