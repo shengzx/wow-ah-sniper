@@ -50,8 +50,6 @@ local autoSearchDelayUntil=0
 local SEARCH_INTERVAL=0.3
 -- 自动搜索最近一次实际发送时间，用于统计真实发送间隔。
 local autoSearchLastActualSentAt=nil
--- 暴力模式购买请求的实际发送时间，用于显示本次时间及与上次发送的间隔。
-local bruteLastActualSentAt=nil
 -- 暴力模式连续 Start/Confirm 统计。
 local bruteRun={
   sendQueue={}, sendEventCount=0, lastCallAt=nil, lastSentAt=nil,
@@ -1692,7 +1690,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       candidate.startSentAt=sentAt
       lastStartSentAt=sentAt
       autoSearchDelayUntil=sentAt+SEARCH_INTERVAL
-      if candidate.brute then bruteLastActualSentAt=sentAt end
     elseif state=="CONFIRMING" and candidate and not candidate.confirmSentAt then
       candidate.confirmSentAt=sentAt
     elseif state=="WAIT_RESULTS" and searchSentAt==nil then
@@ -2078,9 +2075,17 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     else
       Reset("低价结果已过期（超过 1.5 秒），请等待自动搜索或重新投饵。","error")
     end
-  elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>5
-    and not (candidate and candidate.brute and (bruteRun.pendingStarts>0 or bruteRun.confirmPending>0)) then
-    RefreshAfterPurchaseFailure(candidate and candidate.brute and "响应超时" or (autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废。" ))
+  elseif candidate and candidate.brute and stateStarted>0 and GetTime()-stateStarted>5
+    and (bruteRun.pendingStarts>0 or bruteRun.confirmPending>0) then
+    Say("暴力模式｜请求超过 5 秒未全部返回，已清空本轮待处理计数。","error")
+    bruteRun.pendingStarts=0
+    bruteRun.confirmPending=0
+    bruteRun.sendQueue={}
+    purchaseSearchPaused=false
+    Reset()
+    if bruteMode then state="BRUTE_READY" end
+  elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>5 then
+    RefreshAfterPurchaseFailure(autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废。")
   end
 end)
 SLASH_AHLS1="/ahsniper"
