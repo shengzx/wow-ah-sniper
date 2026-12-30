@@ -68,6 +68,8 @@ local bruteTest={
   confirmPending=0,
   purchaseSuccessCount=0,
   purchaseFailedCount=0,
+  overLimitCount=0,
+  cap=0,
   lastSuccessEventAt=nil
 }
 local autoSearchSlowCount=0
@@ -1466,8 +1468,11 @@ bruteTestButton:SetScript("OnClick",function()
   local quantity=math.max(1,math.floor(tonumber(bruteQuantity) or 1))
   if not itemID then Say("盲法：商品 ID 无效。","error"); return end
 
+  local cap=PriceCap(selected)
+  if cap<=0 then Say("盲法：请先为当前商品设置大于 0 的最高单价，已阻止测试购买。","error"); return end
   bruteTest.itemID=itemID
   bruteTest.quantity=quantity
+  bruteTest.cap=cap
   local startAt=GetTime()
   local callGap=bruteTest.lastCallAt and math.max(0,startAt-bruteTest.lastCallAt) or nil
   local startOK,startErr=pcall(C_AuctionHouse.StartCommoditiesPurchase,itemID,quantity)
@@ -1887,6 +1892,18 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       bruteTest.pendingStarts=bruteTest.pendingStarts-1
       bruteTest.quoteCount=bruteTest.quoteCount+1
       local unit,total=...
+      unit,total=tonumber(unit),tonumber(total)
+      local totalLimit=bruteTest.cap*bruteTest.quantity
+      if not unit or not total then
+        bruteTest.overLimitCount=bruteTest.overLimitCount+1
+        Say("盲法｜报价数据无效，已拒绝 Confirm；本次不会购买。","error")
+        return
+      end
+      if unit>bruteTest.cap or total>totalLimit then
+        bruteTest.overLimitCount=bruteTest.overLimitCount+1
+        Say(string.format("盲法｜报价超过最高限价，已拒绝购买！服务器报价 %s/个（上限 %s/个），总价 %s（总价上限 %s）；超价 %d 次。",Money(unit),Money(bruteTest.cap),Money(total),Money(totalLimit),bruteTest.overLimitCount),"error")
+        return
+      end
       local confirmOK,confirmErr=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,bruteTest.itemID,bruteTest.quantity)
       if confirmOK then
         bruteTest.confirmCount=bruteTest.confirmCount+1
