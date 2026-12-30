@@ -1699,7 +1699,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     local sentAt=GetTime()
     -- 盲法记录所有观察到的节流消息发送事件；事件本身没有 request ID。
     -- 若有待观察的 Start 调用，按 FIFO 做“估算配对”，绝不视为服务器提供的真实关联。
-    if bruteTestClickCount>0 then
+    if bruteTestPendingQuotes>0 or #bruteTestSendQueue>0 then
       bruteTestSendEventCount=bruteTestSendEventCount+1
       local matched=table.remove(bruteTestSendQueue,1)
       if matched then bruteTestPendingSends=math.max(0,bruteTestPendingSends-1) end
