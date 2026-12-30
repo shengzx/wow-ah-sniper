@@ -52,6 +52,11 @@ local SEARCH_INTERVAL=0.3
 local autoSearchLastActualSentAt=nil
 -- 暴力模式购买请求的实际发送时间，用于显示本次时间及与上次发送的间隔。
 local bruteLastActualSentAt=nil
+-- 连续请求测试：只调用 Start，不创建正式 candidate，也不执行 Confirm。
+local bruteTestClickCount,bruteTestQuoteCount,bruteTestPendingQuotes=0,0,0
+local bruteTestPendingSends=0
+local bruteTestLastCallAt=nil
+local bruteTestLastSentAt=nil
 local autoSearchSlowCount=0
 local autoSearchPauseUntil=0
 -- 记录节流系统 Ready=false 持续时间；仅用于诊断，不参与搜索/购买控制。
@@ -1427,6 +1432,40 @@ bruteQuantityButton:SetScript("OnClick",function()
 end)
 UpdateBruteControls()
 
+-- 独立连续请求测试按钮：每次真实点击都直接调用 Start，不受购买状态锁拦截；绝不调用 Confirm。
+local bruteTestButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+bruteTestButton:SetSize(185,27)
+bruteTestButton:SetPoint("TOPLEFT",panel,"TOPLEFT",355,-390)
+bruteTestButton:SetText("连续请求测试（不确认）")
+bruteTestButton:SetScript("OnClick",function()
+  if not ahIsOpen then Say("连续请求测试：请先打开拍卖行。","error"); return end
+  if not HasValidLicense() then ShowActivationUI(); return end
+  local selected=SelectedItem()
+  if not selected then Say("连续请求测试：请先在狙击清单中选中目标。","error"); return end
+  if not C_AuctionHouse or type(C_AuctionHouse.StartCommoditiesPurchase)~="function" then
+    Say("连续请求测试：当前客户端没有可用的商品购买接口。","error"); return
+  end
+  local itemID=tonumber(selected.itemID)
+  local quantity=math.max(1,math.floor(tonumber(bruteQuantity) or 1))
+  if not itemID then Say("连续请求测试：商品 ID 无效。","error"); return end
+  local now=GetTime()
+  local gap=bruteTestLastCallAt and math.max(0,now-bruteTestLastCallAt) or nil
+  local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,itemID,quantity)
+  if not ok then
+    Say("连续请求测试调用失败｜"..tostring(err),"error")
+    return
+  end
+  bruteTestClickCount=bruteTestClickCount+1
+  bruteTestPendingQuotes=bruteTestPendingQuotes+1
+  bruteTestPendingSends=bruteTestPendingSends+1
+  bruteTestLastCallAt=now
+  if gap then
+    Say(string.format("连续请求测试 #%d｜Start 调用成功｜%s ×%d｜距上次调用 %.3f 秒｜不执行 Confirm。",bruteTestClickCount,ItemName(itemID),quantity,gap),"info")
+  else
+    Say(string.format("连续请求测试 #%d｜Start 调用成功｜%s ×%d｜首次调用｜不执行 Confirm。",bruteTestClickCount,ItemName(itemID),quantity),"info")
+  end
+end)
+
 -- 钓鱼模式：所有商品共用一个诱饵单价，固定上架 1 个。
 local function UpdateFishingControls()
   if fishingModeButton then fishingModeButton:SetText(fishingMode and "钓鱼模式：开启" or "钓鱼模式：关闭") end
@@ -1672,6 +1711,14 @@ ADDON:SetScript("OnEvent",function(_,event,...)
         Say("自动搜索实际发送间隔｜首次实际发送，开始计时。","info")
       end
       autoSearchLastActualSentAt=sentAt
+    elseif bruteTestPendingSends>0 and not candidate then
+      bruteTestPendingSends=bruteTestPendingSends-1
+      if bruteTestLastSentAt then
+        Say(string.format("连续请求测试观察到 MESSAGE_SENT｜距上次观察 %.3f 秒｜待观察发送数=%d（事件不含请求 ID，仅作时间参考）",sentAt-bruteTestLastSentAt,bruteTestPendingSends),"info")
+      else
+        Say("连续请求测试观察到 MESSAGE_SENT｜首次观察到发送事件（事件不含请求 ID，仅作时间参考）。","info")
+      end
+      bruteTestLastSentAt=sentAt
     end
     return
   end
@@ -1816,6 +1863,18 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
+    if (state~="BUYING" or not candidate) and bruteTestPendingQuotes>0 then
+      local testUnit,testTotal=...
+      testUnit,testTotal=tonumber(testUnit),tonumber(testTotal)
+      bruteTestPendingQuotes=bruteTestPendingQuotes-1
+      bruteTestQuoteCount=bruteTestQuoteCount+1
+      if testUnit and testTotal then
+        Say("连续请求测试收到报价事件 #"..bruteTestQuoteCount.."｜单价 "..Money(testUnit).."｜总价 "..Money(testTotal).."｜未调用 Confirm｜待观察报价数="..bruteTestPendingQuotes,"info")
+      else
+        Say("连续请求测试收到报价事件 #"..bruteTestQuoteCount.."，但报价数据无效｜未调用 Confirm。","info")
+      end
+      return
+    end
     if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
@@ -1850,7 +1909,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not ok then RefreshAfterPurchaseFailure(candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
-    if state=="BUYING" and candidate then
+    if (state~="BUYING" or not candidate) and bruteTestPendingQuotes>0 then
+      bruteTestPendingQuotes=bruteTestPendingQuotes-1
+      Say("连续请求测试收到 PRICE_UNAVAILABLE｜待观察报价数="..bruteTestPendingQuotes.."｜未调用 Confirm。","info")
+    elseif state=="BUYING" and candidate then
       RefreshAfterPurchaseFailure(candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废。" ))
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
