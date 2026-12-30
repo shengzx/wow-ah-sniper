@@ -53,8 +53,6 @@ local autoSearchLastActualSentAt=nil
 -- 暴力模式购买请求的实际发送时间，用于显示本次时间及与上次发送的间隔。
 local bruteLastActualSentAt=nil
 -- 盲法测试：每次点击调用 Start 与 Confirm，只统计调用/实际发送间隔。
-local bruteTestClickCount=0
-local bruteTestPendingSends=0
 local bruteTestSendQueue={}
 local bruteTestSendEventCount=0
 local bruteTestLastCallAt=nil
@@ -1461,15 +1459,12 @@ bruteTestButton:SetScript("OnClick",function()
   local startOK,startErr=pcall(C_AuctionHouse.StartCommoditiesPurchase,itemID,quantity)
   if not startOK then Say("盲法 Start 调用失败｜"..tostring(startErr),"error"); return end
 
-  bruteTestClickCount=bruteTestClickCount+1
-  bruteTestSendQueue[#bruteTestSendQueue+1]={kind="Start",callAt=startAt}
-  bruteTestPendingSends=bruteTestPendingSends+1
+  bruteTestSendQueue[#bruteTestSendQueue+1]={kind="Start"}
 
   local confirmAt=GetTime()
   local confirmOK,confirmErr=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,itemID,quantity)
   if confirmOK then
-    bruteTestSendQueue[#bruteTestSendQueue+1]={kind="Confirm",callAt=confirmAt}
-    bruteTestPendingSends=bruteTestPendingSends+1
+    bruteTestSendQueue[#bruteTestSendQueue+1]={kind="Confirm"}
   end
   bruteTestLastCallAt=startAt
 
@@ -1703,7 +1698,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if #bruteTestSendQueue>0 then
       bruteTestSendEventCount=bruteTestSendEventCount+1
       local matched=table.remove(bruteTestSendQueue,1)
-      bruteTestPendingSends=math.max(0,bruteTestPendingSends-1)
       local interval=bruteTestLastSentAt and math.max(0,sentAt-bruteTestLastSentAt) or nil
       if interval then
         Say(string.format("盲法｜实际发送间隔 %.3f秒｜事件#%d（FIFO估算：%s）",interval,bruteTestSendEventCount,matched.kind),"info")
