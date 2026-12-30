@@ -1455,7 +1455,7 @@ bruteQuantityButton:SetScript("OnClick",function()
 end)
 UpdateBruteControls()
 
--- 独立盲法按钮已移除；连续 Start/Confirm 已并入暴力模式。
+-- 暴力模式滚轮直接触发 Start；报价返回后按最高限价检查并 Confirm。
 -- 钓鱼模式：所有商品共用一个诱饵单价，固定上架 1 个。
 local function UpdateFishingControls()
   if fishingModeButton then fishingModeButton:SetText(fishingMode and "钓鱼模式：开启" or "钓鱼模式：关闭") end
@@ -1692,15 +1692,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       candidate.startSentAt=sentAt
       lastStartSentAt=sentAt
       autoSearchDelayUntil=sentAt+SEARCH_INTERVAL
-      if candidate.brute then
-        local clockText=date("%H:%M:%S")
-        if bruteLastActualSentAt then
-          Say(string.format("暴力购买实际发送｜本次发送时间 %s｜距上一次实际发送 %.3f 秒",clockText,sentAt-bruteLastActualSentAt),"info")
-        else
-          Say("暴力购买实际发送｜本次发送时间 "..clockText.."｜首次发送，开始计算间隔。","info")
-        end
-        bruteLastActualSentAt=sentAt
-      end
+      if candidate.brute then bruteLastActualSentAt=sentAt end
     elseif state=="CONFIRMING" and candidate and not candidate.confirmSentAt then
       candidate.confirmSentAt=sentAt
     elseif state=="WAIT_RESULTS" and searchSentAt==nil then
@@ -1856,7 +1848,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
-    if bruteRun.pendingStarts>0 then
+    if candidate and candidate.brute and bruteRun.pendingStarts>0 then
       bruteRun.pendingStarts=bruteRun.pendingStarts-1
       bruteRun.quoteCount=bruteRun.quoteCount+1
       local unit,total=...
@@ -1926,7 +1918,7 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not ok then RefreshAfterPurchaseFailure(candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
-    if bruteRun.pendingStarts>0 then
+    if candidate and candidate.brute and bruteRun.pendingStarts>0 then
       bruteRun.pendingStarts=bruteRun.pendingStarts-1
       bruteRun.unavailableCount=bruteRun.unavailableCount+1
       Say(string.format("暴力模式｜无报价返回｜报价 %d｜无报价 %d｜Start %d｜待报价 %d",bruteRun.quoteCount,bruteRun.unavailableCount,bruteRun.startCount,bruteRun.pendingStarts),"info")
