@@ -50,14 +50,6 @@ local autoSearchDelayUntil=0
 local SEARCH_INTERVAL=0.3
 -- 自动搜索最近一次实际发送时间，用于统计真实发送间隔。
 local autoSearchLastActualSentAt=nil
--- 暴力模式连续 Start/Confirm 统计。
-local bruteRun={
-  sendQueue={}, sendEventCount=0, lastCallAt=nil, lastSentAt=nil,
-  startCount=0, quoteCount=0, unavailableCount=0, pendingStarts=0,
-  itemID=nil, quantity=0, confirmCount=0, confirmPending=0,
-  purchaseSuccessCount=0, purchaseFailedCount=0, overLimitCount=0,
-  cap=0, lastSuccessEventAt=nil
-}
 local autoSearchSlowCount=0
 local autoSearchPauseUntil=0
 -- 记录节流系统 Ready=false 持续时间；仅用于诊断，不参与搜索/购买控制。
@@ -760,55 +752,35 @@ local function Buy(selected)
 end
 local function StartBrutePurchase(selected)
   if IsGlobalCooldownActive() then return end
-  if state=="CLEANING" or state=="FISHING_POST" then Say("清理或上架操作尚未结束。","error"); return end
+  if state=="CLEANING" then Say("清理尚未结束，暂不接受下一轮购买。","error"); return end
+  if state=="BUYING" or state=="CONFIRMING" then Say("上一笔购买仍在处理中，忽略本次滚轮请求。","error"); return end
   if not selected then Say("暴力模式：请先在狙击清单中选中目标。","error"); return end
-  local itemID=tonumber(selected.itemID)
-  local quantity=math.max(1,math.floor(tonumber(bruteQuantity) or 1))
   local cap=PriceCap(selected)
-  if not itemID or cap<=0 then Say("暴力模式：商品无效或最高单价未设置，已阻止购买。","error"); return end
+  if cap<=0 then Say("暴力模式：请先设置大于 0 的最高单价。","error"); return end
   if not C_AuctionHouse or type(C_AuctionHouse.StartCommoditiesPurchase)~="function" then
-    Say("当前客户端没有可用的商品购买接口。","error"); return
-  end
-  if bruteRun.pendingStarts>0 or bruteRun.confirmPending>0 then
-    if bruteRun.itemID~=itemID or bruteRun.quantity~=quantity or bruteRun.cap~=cap then
-      Say("暴力模式：上一组请求尚未结束，不能更换商品、数量或限价。","error"); return
-    end
-  else
-    if (state=="BUYING" or state=="CONFIRMING") and not (candidate and candidate.brute) then
-      Say("上一笔非暴力购买仍在处理中。","error"); return
-    end
-    bruteRun.itemID=itemID; bruteRun.quantity=quantity; bruteRun.cap=cap
-    bruteRun.lastCallAt=nil; bruteRun.lastSentAt=nil; bruteRun.sendQueue={}
-    bruteRun.startCount=0; bruteRun.quoteCount=0; bruteRun.unavailableCount=0
-    bruteRun.confirmCount=0; bruteRun.purchaseSuccessCount=0
-    bruteRun.purchaseFailedCount=0; bruteRun.overLimitCount=0
-    bruteRun.lastSuccessEventAt=nil
-    searchSequence=searchSequence+1
-    activeItemID=itemID
-    candidate={itemID=itemID,quantity=quantity,cap=cap,itemName=selected.name or ItemName(itemID),
-      listedUnitPrice=0,foundAt=GetTime(),buyStartedAt=GetTime(),searchSequence=searchSequence,brute=true}
-    quote=nil; purchaseSearchPaused=true
-    state,stateStarted="BUYING",GetTime()
-    if StopTitleAlert then StopTitleAlert() end
-    if StopSniperCountdown then StopSniperCountdown() end
-  end
-  local now=GetTime()
-  local callGap=bruteRun.lastCallAt and math.max(0,now-bruteRun.lastCallAt) or nil
-  local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,itemID,quantity)
-  if not ok then
-    Say("暴力模式 Start 调用失败｜"..tostring(err),"error")
-    if bruteRun.pendingStarts==0 and bruteRun.confirmPending==0 then
-      purchaseSearchPaused=false; Reset(); if bruteMode then state="BRUTE_READY" end
-    end
+    Say("当前客户端没有可用的商品购买接口。","error")
     return
   end
-  bruteRun.startCount=bruteRun.startCount+1
-  bruteRun.pendingStarts=bruteRun.pendingStarts+1
-  bruteRun.sendQueue[#bruteRun.sendQueue+1]={kind="Start"}
-  bruteRun.lastCallAt=now
-  stateStarted=now
-  if callGap then Say(string.format("暴力模式｜Start调用间隔 %.3f秒",callGap),"info") end
-  Say(string.format("暴力模式｜Start #%d｜待报价 %d",bruteRun.startCount,bruteRun.pendingStarts),"info")
+  -- 不读取搜索结果，直接按预设数量请求服务器报价；仅由暴力模式滚轮硬件事件触发。
+  searchSequence=searchSequence+1
+  activeItemID=tonumber(selected.itemID)
+  candidate={
+    itemID=tonumber(selected.itemID), quantity=bruteQuantity, cap=cap,
+    itemName=selected.name or ItemName(selected.itemID),
+    listedUnitPrice=0, foundAt=GetTime(), buyStartedAt=GetTime(),
+    searchSequence=searchSequence, brute=true
+  }
+  quote=nil
+  purchaseSearchPaused=true
+  state,stateStarted="BUYING",GetTime()
+  if StopTitleAlert then StopTitleAlert() end
+  if StopSniperCountdown then StopSniperCountdown() end
+  candidate.buyStartedAt=GetTime()
+  local ok,err=pcall(C_AuctionHouse.StartCommoditiesPurchase,candidate.itemID,candidate.quantity)
+  if not ok then
+    RefreshAfterPurchaseFailure("请求失败")
+    return
+  end
 end
 local function Hotkey()
   -- 全局异常冷却期间，任何购买入口均停止。
@@ -830,7 +802,7 @@ local function BruteWheelPurchase()
   -- 第一层只做常量/状态过滤；无效滚轮不查授权、不扫描清单、不调用购买 API。
   if not bruteMode or not ahIsOpen then return end
   if autoSniping and (state=="WAIT_RESULTS" or state=="READY") then Reset() end
-  if state~="IDLE" and state~="BRUTE_READY" and not (candidate and candidate.brute and (state=="BUYING" or state=="CONFIRMING")) then return end
+  if state~="IDLE" and state~="BRUTE_READY" then return end
   if not HasValidLicense() then return end
   local selected=SelectedItem()
   if not selected then return end
@@ -1675,17 +1647,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
   end
   if event=="AUCTION_HOUSE_THROTTLED_MESSAGE_SENT" then
     local sentAt=GetTime()
-    if #bruteRun.sendQueue>0 then
-      bruteRun.sendEventCount=bruteRun.sendEventCount+1
-      local matched=table.remove(bruteRun.sendQueue,1)
-      local interval=bruteRun.lastSentAt and math.max(0,sentAt-bruteRun.lastSentAt) or nil
-      if interval then
-        Say(string.format("暴力模式｜实际发送间隔 %.3f秒｜事件#%d（FIFO估算：%s）",interval,bruteRun.sendEventCount,matched.kind),"info")
-      else
-        Say(string.format("暴力模式｜首次实际发送｜事件#%d（FIFO估算：%s）",bruteRun.sendEventCount,matched.kind),"info")
-      end
-      bruteRun.lastSentAt=sentAt
-    end
     if state=="BUYING" and candidate and not candidate.startSentAt then
       candidate.startSentAt=sentAt
       lastStartSentAt=sentAt
@@ -1845,42 +1806,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       end
     end
   elseif event=="COMMODITY_PRICE_UPDATED" then
-    if candidate and candidate.brute and bruteRun.pendingStarts>0 then
-      bruteRun.pendingStarts=bruteRun.pendingStarts-1
-      bruteRun.quoteCount=bruteRun.quoteCount+1
-      local unit,total=...
-      unit,total=tonumber(unit),tonumber(total)
-      local totalLimit=bruteRun.cap*bruteRun.quantity
-      if not unit or not total then
-        bruteRun.overLimitCount=bruteRun.overLimitCount+1
-        Say("暴力模式｜报价数据无效，已拒绝 Confirm。","error")
-        if bruteRun.pendingStarts==0 and bruteRun.confirmPending==0 then
-          purchaseSearchPaused=false; Reset(); if bruteMode then state="BRUTE_READY" end
-        end
-        return
-      end
-      if unit>bruteRun.cap or total>totalLimit then
-        bruteRun.overLimitCount=bruteRun.overLimitCount+1
-        Say(string.format("暴力模式｜报价超过最高限价，已拒绝购买！报价 %s/个（上限 %s/个），总价 %s（总价上限 %s）；超价 %d 次。",Money(unit),Money(bruteRun.cap),Money(total),Money(totalLimit),bruteRun.overLimitCount),"error")
-        if bruteRun.pendingStarts==0 and bruteRun.confirmPending==0 then
-          purchaseSearchPaused=false; Reset(); if bruteMode then state="BRUTE_READY" end
-        end
-        return
-      end
-      local confirmOK,confirmErr=pcall(C_AuctionHouse.ConfirmCommoditiesPurchase,bruteRun.itemID,bruteRun.quantity)
-      if confirmOK then
-        bruteRun.confirmCount=bruteRun.confirmCount+1
-        bruteRun.confirmPending=bruteRun.confirmPending+1
-        bruteRun.sendQueue[#bruteRun.sendQueue+1]={kind="Confirm"}
-        Say(string.format("暴力模式｜报价→Confirm #%d｜待成交 %d｜报价 %d｜Start %d｜待报价 %d",bruteRun.confirmCount,bruteRun.confirmPending,bruteRun.quoteCount,bruteRun.startCount,bruteRun.pendingStarts),"info")
-      else
-        Say("暴力模式｜Confirm调用失败｜"..tostring(confirmErr),"error")
-      end
-      if bruteRun.pendingStarts==0 and bruteRun.confirmPending==0 then
-        purchaseSearchPaused=false; Reset(); if bruteMode then state="BRUTE_READY" end
-      end
-      return
-    end
     if state~="BUYING" or not candidate then return end
     local unit,total=...
     unit,total=tonumber(unit),tonumber(total)
@@ -1915,32 +1840,10 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     if not ok then RefreshAfterPurchaseFailure(candidate.brute and "确认失败" or (autoSniping and "确认失败，继续搜索。" or ("确认购买失败："..tostring(e)))); return end
     if not autoSniping and not candidate.brute then Say("报价符合上限："..Money(unit).."/个，正在确认成交。") end
   elseif event=="COMMODITY_PRICE_UNAVAILABLE" then
-    if candidate and candidate.brute and bruteRun.pendingStarts>0 then
-      bruteRun.pendingStarts=bruteRun.pendingStarts-1
-      bruteRun.unavailableCount=bruteRun.unavailableCount+1
-      Say(string.format("暴力模式｜无报价返回｜报价 %d｜无报价 %d｜Start %d｜待报价 %d",bruteRun.quoteCount,bruteRun.unavailableCount,bruteRun.startCount,bruteRun.pendingStarts),"info")
-      if bruteRun.pendingStarts==0 and bruteRun.confirmPending==0 then
-        purchaseSearchPaused=false; Reset(); if bruteMode then state="BRUTE_READY" end
-      end
-      return
-    end
     if state=="BUYING" and candidate then
       RefreshAfterPurchaseFailure(candidate.brute and "价格不可用" or (autoSniping and nil or "商品价格已不可用，旧候选已作废。" ))
     end
   elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then
-    if candidate and candidate.brute then
-      local successAt=GetTime()
-      if bruteRun.confirmPending>0 and (not bruteRun.lastSuccessEventAt or successAt-bruteRun.lastSuccessEventAt>0.15) then
-        bruteRun.confirmPending=bruteRun.confirmPending-1
-        bruteRun.purchaseSuccessCount=bruteRun.purchaseSuccessCount+1
-        bruteRun.lastSuccessEventAt=successAt
-        Say(string.format("暴力模式｜购买成功事件｜成功 %d｜失败 %d｜待成交 %d",bruteRun.purchaseSuccessCount,bruteRun.purchaseFailedCount,bruteRun.confirmPending),"success")
-      end
-      if bruteRun.pendingStarts==0 and bruteRun.confirmPending==0 then
-        purchaseSearchPaused=false; Reset(); if bruteMode then state="BRUTE_READY" end
-      end
-      return
-    end
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
       local id,qty=candidate.itemID,candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
@@ -1954,19 +1857,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
     end
   elseif event=="COMMODITY_PURCHASED" then
     local id,qty=...
-    if candidate and candidate.brute and tonumber(id)==bruteRun.itemID then
-      local successAt=GetTime()
-      if bruteRun.confirmPending>0 and (not bruteRun.lastSuccessEventAt or successAt-bruteRun.lastSuccessEventAt>0.15) then
-        bruteRun.confirmPending=bruteRun.confirmPending-1
-        bruteRun.purchaseSuccessCount=bruteRun.purchaseSuccessCount+1
-        bruteRun.lastSuccessEventAt=successAt
-        Say(string.format("暴力模式｜实际购买成功｜商品 %s ×%s｜成功 %d｜失败 %d｜待成交 %d",ItemName(bruteRun.itemID),tostring(qty or bruteRun.quantity),bruteRun.purchaseSuccessCount,bruteRun.purchaseFailedCount,bruteRun.confirmPending),"success")
-      end
-      if bruteRun.pendingStarts==0 and bruteRun.confirmPending==0 then
-        purchaseSearchPaused=false; Reset(); if bruteMode then state="BRUTE_READY" end
-      end
-      return
-    end
     if candidate and id==candidate.itemID and (state=="BUYING" or state=="CONFIRMING") then
       qty=tonumber(qty) or candidate.quantity
       local unit=quote and quote.unitPrice or candidate.listedUnitPrice
@@ -1979,15 +1869,6 @@ ADDON:SetScript("OnEvent",function(_,event,...)
       if autoSniping then TryAutoSearch() end
     end
   elseif event=="COMMODITY_PURCHASE_FAILED" then
-    if candidate and candidate.brute and bruteRun.confirmPending>0 then
-      bruteRun.confirmPending=bruteRun.confirmPending-1
-      bruteRun.purchaseFailedCount=bruteRun.purchaseFailedCount+1
-      Say(string.format("暴力模式｜购买失败｜成功 %d｜失败 %d｜待成交 %d",bruteRun.purchaseSuccessCount,bruteRun.purchaseFailedCount,bruteRun.confirmPending),"error")
-      if bruteRun.pendingStarts==0 and bruteRun.confirmPending==0 then
-        purchaseSearchPaused=false; Reset(); if bruteMode then state="BRUTE_READY" end
-      end
-      return
-    end
     if candidate and (state=="BUYING" or state=="CONFIRMING") then
       local timing=PurchaseTimingText(candidate,GetTime())
       RefreshAfterPurchaseFailure("商品可能已被抢先买走\n"..timing,true)
@@ -2075,15 +1956,6 @@ ADDON:SetScript("OnUpdate",function(_,elapsed)
     else
       Reset("低价结果已过期（超过 1.5 秒），请等待自动搜索或重新投饵。","error")
     end
-  elseif candidate and candidate.brute and stateStarted>0 and GetTime()-stateStarted>5
-    and (bruteRun.pendingStarts>0 or bruteRun.confirmPending>0) then
-    Say("暴力模式｜请求超过 5 秒未全部返回，已清空本轮待处理计数。","error")
-    bruteRun.pendingStarts=0
-    bruteRun.confirmPending=0
-    bruteRun.sendQueue={}
-    purchaseSearchPaused=false
-    Reset()
-    if bruteMode then state="BRUTE_READY" end
   elseif (state=="BUYING" or state=="CONFIRMING") and stateStarted>0 and GetTime()-stateStarted>5 then
     RefreshAfterPurchaseFailure(autoSniping and "服务器响应超时，继续搜索。" or "等待服务器响应超时，旧候选已作废。")
   end
