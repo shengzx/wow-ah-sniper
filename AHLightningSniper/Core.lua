@@ -1455,8 +1455,8 @@ bruteTestButton:SetText("盲法测试（Start+Confirm）")
 bruteTestButton:SetScript("OnClick",function()
   if not ahIsOpen then Say("盲法：请先打开拍卖行。","error"); return end
   if not HasValidLicense() then ShowActivationUI(); return end
-  if state~="IDLE" and state~="BRUTE_READY" then
-    Say("盲法：请等待当前搜索或购买处理结束后再测试。","error")
+  if state=="BUYING" or state=="CONFIRMING" or state=="CLEANING" or state=="FISHING_POST" then
+    Say("盲法：当前有购买或清理操作正在处理，请稍后再测试。","error")
     return
   end
   local selected=SelectedItem()
