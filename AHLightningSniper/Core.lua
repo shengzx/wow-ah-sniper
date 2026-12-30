@@ -131,7 +131,7 @@ local function ReadThrottleReady()
 end
 
 -- 授权系统：第二批激活码统一自生成起 7 天内可使用；成功激活后账号级长期保存。
-local LICENSE_EXPIRES_AT = 1798575126 -- 2026-12-29 20:12:06 UTC（第二批生成时间 + 7 天）
+local LICENSE_EXPIRES_AT = 1801253526 -- 2027-01-29 20:12:06 UTC（第二批激活码延长一个月）
 local LICENSE_CODES = {
   -- 第二批：PVP 部落（2 个）
   ["L7RYHRWAK3BP7F9BP2LQ2CA4J5VMFVD3"] = { tier="pvp_horde", realmType="PVP", faction="Horde" },
